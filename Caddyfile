@@ -1,0 +1,23 @@
+{
+	# Everything here is HTTP/1.1 or HTTP/2 over TCP. Skip HTTP/3 so no UDP 443 is needed.
+	servers {
+		protocols h1 h2
+	}
+}
+
+# Relay: /ws (WebSocket upgrade), /health and /ready.
+{$RELAY_DOMAIN} {
+	# Metrics stay on the compose network: scrape relay:4000/metrics from there.
+	handle /metrics* {
+		respond "not found" 404
+	}
+
+	handle {
+		reverse_proxy relay:4000
+	}
+}
+
+# Hub: dashboard, API, provider webhooks and the daemon socket.
+{$HUB_DOMAIN} {
+	reverse_proxy hub:3000
+}

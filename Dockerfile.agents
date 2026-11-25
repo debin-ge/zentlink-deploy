@@ -1,0 +1,13 @@
+# The published daemon image plus agent CLIs. compose.yml supplies both arguments.
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+
+ARG AGENT_PACKAGES
+
+USER root
+RUN set -eux; \
+    npm install -g ${AGENT_PACKAGES}; \
+    npm cache clean --force
+
+# Leave the image user as root. The base entrypoint prepares mounted volumes,
+# then drops the daemon and launched agents to the non-root `zentic` user.

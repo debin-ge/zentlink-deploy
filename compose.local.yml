@@ -1,0 +1,18 @@
+# Workstation mode: no public entry point and no TLS. Layer it on compose.yml by
+# setting COMPOSE_FILE=compose.yml:compose.local.yml in .env (README.md, "本机运行").
+# The relay and Hub publish loopback ports and Caddy does not start.
+
+services:
+  caddy:
+    deploy:
+      replicas: 0
+
+  relay:
+    ports:
+      - "127.0.0.1:${LOCAL_RELAY_PORT:-4000}:4000"
+
+  hub:
+    ports:
+      - "127.0.0.1:${LOCAL_HUB_PORT:-3000}:3000"
+    environment:
+      ZENTIC_HUB_APP_URL: http://localhost:${LOCAL_HUB_PORT:-3000}

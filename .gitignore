@@ -1,0 +1,3 @@
+# Per-server settings and secrets, and the default agent workspace.
+.env
+workspace/

@@ -1,0 +1,151 @@
+# Every Zentic service for one host, from published images. Nothing is built
+# from source here. COMPOSE_PROFILES in .env picks what runs:
+#   relay   caddy + relay
+#   hub     caddy + hub + hub-db
+#   daemon  daemon
+# Settings come from .env (copy .env.example). See README.md.
+
+name: zentic
+
+services:
+  # The only public entry point: terminates TLS for the relay and for Hub.
+  caddy:
+    profiles: [relay, hub]
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      # A service that is not enabled keeps a .localhost name, which Caddy serves
+      # with its internal CA and never requests a public certificate for.
+      RELAY_DOMAIN: ${RELAY_DOMAIN:-relay.localhost}
+      HUB_DOMAIN: ${HUB_DOMAIN:-hub.localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Certificates and the ACME account. Keep it, or Caddy re-issues on every start.
+      - caddy_data:/data
+      - caddy_config:/config
+
+  relay:
+    profiles: [relay]
+    image: ${RELAY_IMAGE:-ghcr.io/debin-ge/zentic-relay:latest}
+    restart: unless-stopped
+    expose:
+      - "4000"
+    environment:
+      ZENTIC_RELAY_HOST: 0.0.0.0
+      ZENTIC_RELAY_PORT: "4000"
+      # Pause admission and shed WebSockets before the container hits its memory limit.
+      ZENTIC_RELAY_MEMORY_WATERMARK_BYTES: ${RELAY_MEMORY_WATERMARK_BYTES:-1610612736}
+    mem_limit: ${RELAY_MEM_LIMIT:-2g}
+    # The image has no curl or wget, so probe /health with bash.
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - "exec 3<>/dev/tcp/127.0.0.1/4000 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q ' 200 '"
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  hub-db:
+    profiles: [hub]
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: zentic_hub
+      POSTGRES_USER: zentic
+      # Only read when the volume is first initialized. PostgreSQL refuses to
+      # initialize with an empty password, so a missing value stops the stack here.
+      POSTGRES_PASSWORD: ${HUB_DB_PASSWORD:-}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U zentic -d zentic_hub"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    volumes:
+      # Accounts, app credentials, configuration revisions, daemon links and history.
+      - hub_db:/var/lib/postgresql/data
+
+  hub:
+    profiles: [hub]
+    image: ${HUB_IMAGE:-ghcr.io/debin-ge/zentic-hub:latest}
+    restart: unless-stopped
+    depends_on:
+      hub-db:
+        condition: service_healthy
+    expose:
+      - "3000"
+    environment:
+      DATABASE_URL: postgres://zentic:${HUB_DB_PASSWORD:-}@hub-db:5432/zentic_hub
+      PORT: "3000"
+      NODE_ENV: production
+      ZENTIC_HUB_APP_URL: https://${HUB_DOMAIN:-hub.localhost}
+      # Caddy sets X-Forwarded-For itself and ignores the value a client sends.
+      ZENTIC_HUB_TRUSTED_CLIENT_IP_HEADER: x-forwarded-for
+      ZENTIC_REGISTRATION_MODE: ${HUB_REGISTRATION_MODE:-invite_only}
+      ZENTIC_ORGANIZATION_CREATION: ${HUB_ORGANIZATION_CREATION:-disabled}
+      ZENTIC_BOOTSTRAP_ORGANIZATION: ${HUB_BOOTSTRAP_ORGANIZATION:-}
+      ZENTIC_BOOTSTRAP_OWNER_EMAIL: ${HUB_BOOTSTRAP_OWNER_EMAIL:-}
+      ZENTIC_BOOTSTRAP_OWNER_PASSWORD: ${HUB_BOOTSTRAP_OWNER_PASSWORD:-}
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://localhost:3000/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  daemon:
+    profiles: [daemon]
+    # The published daemon image plus the agent CLIs. This thin layer is the one
+    # thing assembled on the host: an npm install on top of the pulled image.
+    image: zentic-daemon:local
+    pull_policy: build
+    build:
+      context: .
+      dockerfile: Dockerfile.agents
+      # Re-check the base image on every build, so `pull` then `up` picks up a new one.
+      pull: true
+      args:
+        BASE_IMAGE: ${DAEMON_BASE_IMAGE:-ghcr.io/debin-ge/zentic:latest}
+        AGENT_PACKAGES: ${DAEMON_AGENT_PACKAGES:-@anthropic-ai/claude-code @openai/codex opencode-ai}
+    restart: unless-stopped
+    # Relay clients send the password in the encrypted hello. Refuse to start
+    # without one instead of accepting unauthenticated clients.
+    entrypoint:
+      - /bin/bash
+      - -c
+      - '[ -n "$$ZENTIC_PASSWORD" ] || { echo "[zentic-deploy] DAEMON_PASSWORD is empty: set it in .env" >&2; exit 1; }; exec /usr/bin/tini -- /usr/local/bin/zentic-docker-entrypoint'
+    ports:
+      # Loopback only. Remote clients come through the relay; use an SSH tunnel
+      # for the web UI or the CLI.
+      - "127.0.0.1:${DAEMON_HTTP_PORT:-6767}:6767"
+    environment:
+      ZENTIC_PASSWORD: ${DAEMON_PASSWORD:-}
+      ZENTIC_RELAY_ENABLED: "true"
+      # How the daemon itself reaches the relay. The default is the relay in this
+      # stack, over the compose network.
+      ZENTIC_RELAY_ENDPOINT: ${DAEMON_RELAY_ENDPOINT:-relay:4000}
+      ZENTIC_RELAY_USE_TLS: ${DAEMON_RELAY_USE_TLS:-false}
+      # What pairing links tell phones and desktops to connect to.
+      ZENTIC_RELAY_PUBLIC_ENDPOINT: ${RELAY_DOMAIN:-relay.localhost}:443
+      ZENTIC_RELAY_PUBLIC_USE_TLS: "true"
+    volumes:
+      # Daemon identity, pairing state and agent logins. Keep it, or every device
+      # has to pair again.
+      - daemon_home:/home/zentic
+      # Code that Zentic and the agents it launches can read and write.
+      - ${DAEMON_WORKSPACE:-./workspace}:/workspace
+
+volumes:
+  caddy_data:
+  caddy_config:
+  hub_db:
+  daemon_home:
