@@ -1,0 +1,14 @@
+# Local provider only (scripts/lib/cloud-local.sh). A tenant "VM" is a compose
+# project on this machine, layered as compose.yml:compose.local.yml:<this file>.
+# Its daemon joins the workstation stack's network so it reaches relay:4000 and
+# the hub forwarder target, the way a real VM reaches relay.<domain> and
+# hub.<domain>. The forwarder shares the daemon's namespace and inherits this.
+
+services:
+  daemon:
+    networks: [default, workstation]
+
+networks:
+  workstation:
+    name: ${LOCAL_STACK_NETWORK:-zentic_default}
+    external: true

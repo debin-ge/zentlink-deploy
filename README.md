@@ -162,6 +162,50 @@ docker compose rm -sf hub hub-db
 
 **会断开连接的操作：** 重启或升级 `relay`、重建 `caddy`，都会让在线的 relay 连接断开一次，客户端会自动重连。修改 `.env` 里的域名后执行 `docker compose up -d`，用到该域名的容器（包括 `caddy`）会自动重建。
 
+## 客户开通
+
+付费客户一台独立的主机，上面只跑 `daemon`，连控制平面上的 relay 和 hub。`scripts/provision-tenant.sh` 负责建主机、启动 daemon、登记到 hub、生成配对链接，以及之后的查看、重新配对、升级和销户。
+
+```bash
+scripts/provision-tenant.sh create --org <slug> --provider <厂商> --image ghcr.io/debin-ge/zentic:<版本>
+```
+
+```bash
+scripts/provision-tenant.sh status --org <slug>
+```
+
+```bash
+scripts/provision-tenant.sh pair --org <slug>
+```
+
+```bash
+scripts/provision-tenant.sh upgrade --org <slug> --image <新版本>
+```
+
+```bash
+scripts/provision-tenant.sh destroy --org <slug>
+```
+
+- **组织 API Key 只从环境变量读：** `create` 之前先 `read -rs ZENTIC_HUB_API_KEY && export ZENTIC_HUB_API_KEY`。Key 要带 `daemons:enroll` 权限。脚本不会把它写进任何文件，传到主机上走 SSH 标准输入。
+- **`--image` 写固定版本。** beta 版本不会移动 `latest`。
+- **登记时授予 `hub.execute`。** hub 只把任务派给有这个权限的 daemon，脚本已经带上。daemon 在 hub 上的名称是 `zentic-<slug>`。
+- **台账在 `tenants/`：** 每个组织一个 `<slug>.env`，记录主机 ID、地址、镜像版本、daemon 密码、hub 上的 daemon ID。这是唯一记录"谁有云实例"的地方，不进 git，要加密备份。销户后移到 `tenants/archived/`。
+- **同一个组织第二次 `create` 会被拒绝。** 开通中途失败时主机会保留（建主机和等 SSH 这两步失败除外），台账状态是 `creating`，排查后用 `destroy` 清理。
+- **`upgrade` 失败不会停掉旧版本：** 镜像拉取或构建失败时，旧容器还在跑，脚本把 `.env` 改回原来的版本。
+- **`destroy` 的顺序：** 先断开 hub（hub 把这台 daemon 标为 revoked，释放配额），再停 daemon、打快照、删主机。快照保留 7 天，到期日期打印在最后、也写进台账，到期后手动删除。daemon 已经起不来时，加 `--force` 跳过断开，然后到 hub 控制台手动吊销。
+
+### 云厂商
+
+`--provider <名称>` 加载 `scripts/lib/cloud-<名称>.sh`。每个厂商一个文件，实现同一组函数（建主机、等可连接、快照、删除等，接口写在 `scripts/lib/cloud-local.sh` 开头）。真实主机通过 SSH 操作：`ZENTIC_SSH_USER`（默认 `root`）、`ZENTIC_SSH_KEY`，部署目录 `/opt/zentic`，主机公钥记在 `tenants/known_hosts`。
+
+目前只有 `local`：把"主机"做成本机上的一个 compose 项目（`zentic-tenant-<slug>`），连本机那套 relay 和 hub。用它在选定厂商之前把整个流程跑通。先按「本机运行」启动 relay 和 hub、构建 `zentic:local`，然后：
+
+```bash
+scripts/provision-tenant.sh create --org acme --provider local --image zentic:local
+```
+
+本机 provider 生成的配对链接指向 `localhost:<LOCAL_RELAY_PORT>`，只有本机的桌面应用能用。每个租户的 daemon 端口从 6801 开始分配。
+
 ## 本机运行
 
 在自己的电脑上跑一套 relay 和 hub，用来联调，不经公网、不需要域名和证书。叠加 `compose.local.yml` 即可：Caddy 不启动，relay 和 hub 只在本机回环地址上开端口。

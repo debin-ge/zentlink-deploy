@@ -106,8 +106,11 @@ services:
     profiles: [daemon]
     # The published daemon image plus the agent CLIs. This thin layer is the one
     # thing assembled on the host: an npm install on top of the pulled image.
-    image: zentic-daemon:local
+    image: ${DAEMON_IMAGE:-zentic-daemon:local}
     pull_policy: build
+    # Hub names the daemon after this hostname, and refuses a second daemon with
+    # the same name in one organization.
+    hostname: ${DAEMON_HOSTNAME:-zentic-daemon}
     build:
       context: .
       dockerfile: Dockerfile.agents
