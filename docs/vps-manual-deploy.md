@@ -1,5 +1,9 @@
 # VPS 手动部署完整流程
 
+> **当前状态：** 镜像还未发布到 GHCR。本文档描述的是**正式发布后**的流程。
+>
+> 发布前的临时方案见文末「发布前的临时部署方案」。
+
 假设你购买了一台云服务器，操作系统是 Ubuntu 22.04/24.04 或 Debian 12。
 
 ## 准备工作（本机）
@@ -480,3 +484,153 @@ docker compose logs daemon --tail 100
 4. **定期备份**：Hub 数据库和 tenants/ 台账都要加密备份
 
 5. **监控**：设置 Uptime 监控（如 UptimeRobot），异常时发邮件/短信
+
+---
+
+## 发布前的临时部署方案
+
+**当前情况：** zentic、zentic-relay、zentic-hub 的镜像还在各自仓库的 GitHub Actions 里构建，还没有发布到 GHCR。
+
+### 在 VPS 上从源码构建
+
+需要三个仓库：zentic、zentic-relay、zentic-hub，和本仓库 zentic-deploy 在同一级目录。
+
+#### 1. VPS 要求
+
+- **至少 4GB 内存**（构建 zentic 基础镜像需要）
+- **10GB+ 磁盘**
+- Node.js 20+、Docker
+
+#### 2. 克隆仓库
+
+在 VPS 上：
+
+```bash
+mkdir -p /opt/workspace
+cd /opt/workspace
+
+# 克隆所有仓库
+git clone https://github.com/debin-ge/zentic.git
+git clone https://github.com/debin-ge/zentic-relay.git
+git clone https://github.com/debin-ge/zentic-hub.git
+git clone https://github.com/debin-ge/zentic-deploy.git
+```
+
+#### 3. 构建镜像
+
+```bash
+# 1. zentic 基础镜像（约 15 分钟）
+cd /opt/workspace/zentic
+docker build -t zentic:local -f docker/base/Dockerfile .
+
+# 2. relay（约 2 分钟）
+cd /opt/workspace/zentic-relay
+docker build -t zentic-relay:local .
+
+# 3. hub（约 3 分钟）
+cd /opt/workspace/zentic-hub
+docker build -t zentic-hub:local .
+```
+
+#### 4. 修改 .env
+
+在 `/opt/workspace/zentic-deploy` 创建 `.env`：
+
+```bash
+cd /opt/workspace/zentic-deploy
+
+cat > .env <<'EOF'
+COMPOSE_PROFILES=relay,hub
+
+# 使用本地构建的镜像
+RELAY_IMAGE=zentic-relay:local
+HUB_IMAGE=zentic-hub:local
+
+RELAY_DOMAIN=relay.zentic.sh
+HUB_DOMAIN=hub.zentic.sh
+
+HUB_DB_PASSWORD=<openssl rand -hex 32>
+
+RELAY_INTERNAL_ENDPOINT=relay:4000
+HUB_INTERNAL_ORIGIN=http://hub:3000
+
+HUB_BOOTSTRAP_ORGANIZATION=
+HUB_BOOTSTRAP_OWNER_EMAIL=
+HUB_BOOTSTRAP_OWNER_PASSWORD=
+EOF
+
+chmod 600 .env
+```
+
+#### 5. 启动控制平面
+
+```bash
+docker compose up -d
+```
+
+然后按照上面「验证」部分的步骤检查。
+
+#### 6. Daemon 构建（客户主机或本机测试）
+
+在第二台 VPS 或本机：
+
+```bash
+cd /opt/workspace/zentic
+docker build -t zentic:local -f docker/base/Dockerfile .
+
+cd /opt/workspace/zentic-deploy
+
+cat > .env <<'EOF'
+COMPOSE_PROFILES=daemon
+
+DAEMON_BASE_IMAGE=zentic:local
+DAEMON_IMAGE=zentic-daemon:test
+DAEMON_HOSTNAME=zentic-test
+DAEMON_PASSWORD=<openssl rand -hex 24>
+
+DAEMON_RELAY_ENDPOINT=relay.zentic.sh:443
+DAEMON_RELAY_USE_TLS=true
+RELAY_DOMAIN=relay.zentic.sh
+EOF
+
+docker compose up -d --build
+```
+
+然后按上面的步骤登记到 Hub、生成配对链接。
+
+### 用 provision-tenant.sh（本地 provider）
+
+在本机测试整个流程，前提是本机已经按 README.md「本机运行」启动了 relay 和 hub：
+
+```bash
+cd zentic-deploy
+
+# 本机构建基础镜像
+cd ../zentic
+docker build -t zentic:local -f docker/base/Dockerfile .
+cd ../zentic-deploy
+
+# 设置 API Key
+read -rs ZENTIC_HUB_API_KEY
+export ZENTIC_HUB_API_KEY
+
+# 开通（约 15 秒）
+./scripts/provision-tenant.sh create \
+  --org test1 \
+  --provider local \
+  --image zentic:local
+```
+
+脚本输出包含配对链接。这个链接指向 `localhost:4000`，只有本机的桌面应用能用。
+
+**限制：** 本地 provider 生成的配对链接手机用不了，因为手机访问不到 `localhost`。要测试手机配对，必须用真实的公网 relay。
+
+### 何时可以用 GHCR 镜像
+
+等待以下 PR 合并并发布：
+1. zentic 仓库：发布 `ghcr.io/debin-ge/zentic:<version>`
+2. zentic-relay 仓库：发布 `ghcr.io/debin-ge/zentic-relay:<version>`
+3. zentic-hub 仓库：发布 `ghcr.io/debin-ge/zentic-hub:<version>`
+
+发布后，VPS 上只需 `docker compose pull`，不再需要源码和构建。
+
