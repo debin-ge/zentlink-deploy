@@ -1,3 +1,9 @@
 # Per-server settings and secrets, and the default agent workspace.
 .env
+.env.*
+!.env.example
 workspace/
+
+# Operator ledger written by scripts/provision-tenant.sh: VM IDs, IPs and
+# daemon passwords. Back it up encrypted; never commit it.
+tenants/

@@ -16,3 +16,57 @@ services:
       - "127.0.0.1:${LOCAL_HUB_PORT:-3000}:3000"
     environment:
       ZENTIC_HUB_APP_URL: http://localhost:${LOCAL_HUB_PORT:-3000}
+
+  daemon:
+    build:
+      # The base image is built on this machine (DAEMON_BASE_IMAGE=zentic:local),
+      # so there is nothing to pull.
+      pull: false
+    environment:
+      # Pairing links point at the loopback relay, so a desktop app on this
+      # machine can pair. Phones cannot reach it.
+      ZENTIC_RELAY_PUBLIC_ENDPOINT: localhost:${LOCAL_RELAY_PORT:-4000}
+      ZENTIC_RELAY_PUBLIC_USE_TLS: "false"
+
+  # The CLI accepts plain HTTP for a Hub only on localhost, and the daemon keeps
+  # calling the origin it enrolled with. This forwarder shares the daemon's
+  # network namespace and serves http://localhost:<LOCAL_HUB_PORT> there, the
+  # same origin the browser uses, by relaying to the hub service.
+  #
+  # When the daemon container restarts on its own (`docker restart`, a crash),
+  # the forwarder is left in the old namespace. It probes the hub every 10s and
+  # exits after three failures; the restart policy then rejoins the new one.
+  daemon-hub-forward:
+    profiles: [daemon]
+    image: ${LOCAL_FORWARD_IMAGE:-node:22-bookworm-slim}
+    network_mode: service:daemon
+    restart: unless-stopped
+    depends_on:
+      daemon:
+        condition: service_started
+        restart: true
+    environment:
+      LISTEN_PORT: ${LOCAL_HUB_PORT:-3000}
+      TARGET_HOST: ${LOCAL_HUB_TARGET:-hub}
+    command:
+      - node
+      - -e
+      - >-
+        const net = require("node:net");
+        const port = Number(process.env.LISTEN_PORT);
+        const host = process.env.TARGET_HOST;
+        net.createServer((client) => {
+          const upstream = net.connect(3000, host);
+          client.pipe(upstream).pipe(client);
+          upstream.on("error", () => client.destroy());
+          client.on("error", () => upstream.destroy());
+        }).listen(port, "127.0.0.1", () => console.log("forwarding localhost:" + port + " -> " + host + ":3000"));
+        let failures = 0;
+        setInterval(() => {
+          const probe = net.connect(3000, host, () => { failures = 0; probe.end(); });
+          probe.setTimeout(3000, () => probe.destroy(new Error("timeout")));
+          probe.on("error", () => {
+            failures += 1;
+            if (failures >= 3) { console.error("hub unreachable from this namespace; exiting to rejoin"); process.exit(1); }
+          });
+        }, 10000);

@@ -195,9 +195,45 @@ HUB_DB_PASSWORD=<openssl rand -hex 24 的输出>
 - hub：`http://localhost:3000`。三个 `HUB_BOOTSTRAP_*` 留空时，第一次打开页面会引导你创建管理员账号。
 - **hub 必须用 `localhost` 打开，不能用 `127.0.0.1`。** Hub 只接受来自自己公开地址（本机模式下是 `http://localhost:<端口>`）的浏览器请求，用 `127.0.0.1` 打开时页面能加载，但创建账号会失败，提示 “Hub couldn't finish the first account setup”。
 
-本机一般不需要 `daemon` 这个 profile：Zentic 桌面应用自带 daemon。让桌面应用的 daemon 使用本机 relay，在 `~/.zentic/config.json` 的 `daemon.relay` 里设置 `"endpoint": "localhost:4000"` 和 `"useTls": false`，重启应用后生效。登记到本机 hub 用 `zentic hub login http://localhost:3000`。
+本机一般不需要 `daemon` 这个 profile：Zentic 桌面应用自带 daemon（要在容器里跑一个，见下面的「本机跑 daemon」）。让桌面应用的 daemon 使用本机 relay，在 `~/.zentic/config.json` 的 `daemon.relay` 里设置 `"endpoint": "localhost:4000"` 和 `"useTls": false`，重启应用后生效。登记到本机 hub 用 `zentic hub login http://localhost:3000`。
 
 本机模式下 relay 只有这台电脑自己能连上，手机扫配对码连不到它。要让手机连，需要一个手机能访问到的 relay 地址，也就是服务器上的那套。
+
+### 本机跑 daemon（联调 hub 登记和开通脚本）
+
+需要一个和服务器上一样、跑在容器里的 daemon 时，再加上 `daemon` profile。先在本机构建 daemon 基础镜像（第一次约 15 分钟）：
+
+```bash
+docker build -t zentic:local -f ../zentic/docker/base/Dockerfile ../zentic
+```
+
+`.env` 在上面的基础上改两行、加两行：
+
+```dotenv
+COMPOSE_PROFILES=relay,hub,daemon
+DAEMON_BASE_IMAGE=zentic:local
+DAEMON_PASSWORD=<openssl rand -hex 24 的输出>
+```
+
+然后 `docker compose up -d --build`。`compose.local.yml` 对 daemon 做了三件事：
+
+- 构建时不去远端拉基础镜像（`zentic:local` 只在本机）。
+- 配对链接指向 `localhost:<LOCAL_RELAY_PORT>`，不带 TLS，本机的桌面应用能用它配对。
+- 加一个 `daemon-hub-forward` 容器，在 daemon 的网络里把 `http://localhost:<LOCAL_HUB_PORT>` 转到 hub。CLI 只允许 `localhost` 用 HTTP 连 hub，daemon 之后也一直用登记时的地址，所以 daemon 必须用和浏览器相同的 `http://localhost:<端口>` 登记。daemon 容器单独重启后，转发容器约 30 秒内会自己恢复。
+
+登记到本机 hub。先在 hub 控制台生成组织 API Key，然后：
+
+```bash
+read -rs ZENTIC_HUB_API_KEY && export ZENTIC_HUB_API_KEY
+```
+
+```bash
+docker compose exec -e ZENTIC_HUB_API_KEY --user zentic daemon zentic hub connect http://localhost:3000 --permission hub.execute
+```
+
+端口改过的话，把 `3000` 换成 `LOCAL_HUB_PORT`。hub 只把任务派给有 `hub.execute` 权限的 daemon，登记时不加这个权限，daemon 在线但不会接单；事后补授权用 `zentic hub permissions grant hub.execute`。
+
+**`docker compose build` 报 `Cannot load builder default` 或去 Docker Hub 拉 `zentic:local`：** Docker Desktop 上 compose 有时会用名为 `default` 的上下文，它指向不存在的 `/var/run/docker.sock`。在命令前加 `DOCKER_CONTEXT=desktop-linux`，或者 `export` 它。
 
 ## 从旧的分仓库部署迁移
 
