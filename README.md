@@ -10,6 +10,7 @@
 | `relay` | `caddy`、`relay` | 手机和桌面端远程连接 daemon 的中继 |
 | `hub` | `caddy`、`hub`、`hub-db` | 从 GitHub、Slack 等触发 agent 的自动化层 |
 | `daemon` | `daemon` | 在这台服务器上运行 agent |
+| `plugins` | `caddy`、`plugins-builder` | 插件市场：定时构建 `zentic-plugins` 并发布静态 JSON |
 
 `caddy` 是唯一对外的入口（80/443），自动申请证书。`daemon` 不开放公网端口，客户端经 relay 访问它。如果 agent 只在你自己的电脑上跑，服务器只需要 `relay`。
 
@@ -36,7 +37,7 @@ docker login ghcr.io -u <你的 GitHub 用户名>
 
 ## 2. 部署
 
-前提：服务器装有 Docker 和 Compose 插件；启用 `relay` 或 `hub` 时，对应域名的 DNS 记录指向这台服务器，且 80 和 443 对公网开放。
+前提：服务器装有 Docker 和 Compose 插件；启用 `relay`、`hub` 或 `plugins` 时，对应域名的 DNS 记录指向这台服务器，且 80 和 443 对公网开放。
 
 ```bash
 git clone https://github.com/debin-ge/zentic-deploy.git && cd zentic-deploy
@@ -53,6 +54,7 @@ cp .env.example .env
 - 启用 `relay`：填 `RELAY_DOMAIN`。
 - 启用 `hub`：填 `HUB_DOMAIN`、`HUB_DB_PASSWORD`（只用字母和数字）和三个 `HUB_BOOTSTRAP_*`（第一个管理员，密码至少 12 个字符）。
 - 启用 `daemon`：填 `DAEMON_PASSWORD`。
+- 启用 `plugins`：填 `PLUGINS_DOMAIN`，见「插件市场」。
 
 然后启动：
 
@@ -77,6 +79,7 @@ docker compose ps
 | relay | `curl https://<RELAY_DOMAIN>/health` | `{"status":"ok"}` |
 | hub | `curl https://<HUB_DOMAIN>/health` | `{"ok":true}` |
 | daemon | 在服务器上 `curl http://127.0.0.1:6767/api/health` | `{"status":"ok",...}` |
+| plugins | `curl https://<PLUGINS_DOMAIN>/index.json` | `{"schemaVersion":1,...}`，首次构建完成后才有 |
 
 ## 4. 各服务的首次设置
 
@@ -118,6 +121,48 @@ docker compose exec -e ZENTIC_HUB_API_KEY --user zentic daemon zentic hub connec
 
 `-e ZENTIC_HUB_API_KEY` 只写变量名，值从当前 shell 传进容器。不要用 `--api-key` 参数传 Key，它会留在 shell 历史和进程列表里。登记时要同时授予 daemon 权限，加 `--permission <权限...>`。
 
+## 插件市场
+
+Zentic 默认从 `https://plugins.zentic.sh` 读取插件目录（`/index.json`）和每个插件的安装文档（`/plugins/<owner>/<slug>.json`）。`plugins` profile 在这台服务器上提供它：
+
+- `plugins-builder` 克隆 `PLUGINS_REPO`（默认 `debin-ge/zentic-plugins`），每 `PLUGINS_BUILD_INTERVAL` 秒（默认 6 小时）拉取 `PLUGINS_REF` 并运行 `node scripts/build.ts`。构建只用 git 和 tar 读取插件的固定版本，不执行插件代码。
+- 每次构建写到 `releases/` 下单独的目录，成功后才把 Caddy 读取的 `current` 切过去。构建失败时继续提供上一版，日志里有 `build failed`。保留最近 3 个版本。
+- Caddy 直接返回文件，不做跳转：daemon 请求注册表时禁止重定向。
+
+**DNS：** 加一条 A 记录 `plugins.zentic.sh → <VPS_IP>`。域名托管在 Cloudflare 时设成「仅 DNS」（灰色云朵），否则 Caddy 申请证书时会被拦住。
+
+**`.env`：** 把 `plugins` 加进 `COMPOSE_PROFILES`，填 `PLUGINS_DOMAIN=plugins.zentic.sh`。然后：
+
+```bash
+docker compose up -d
+```
+
+首次构建要拉取所有插件，需要几分钟。查看进度：
+
+```bash
+docker compose logs -f plugins-builder
+```
+
+出现 `published releases/...` 后，用第 3 步的命令检查。重启 `plugins-builder` 会立刻重新构建，例如在 `zentic-plugins` 合并了新插件之后：
+
+```bash
+docker compose restart plugins-builder
+```
+
+**回滚到上一版：**
+
+```bash
+docker compose exec plugins-builder ls /srv/plugins/releases
+```
+
+```bash
+docker compose exec plugins-builder ln -sfn releases/<目录名> /srv/plugins/current
+```
+
+下一次定时构建成功后会切回最新版。
+
+`zentic-plugins` 仓库的 Publish 工作流发布到 GitHub Pages，与这里相互独立。用这台服务器时，不需要开启它的 Pages。
+
 ## 日常运维
 
 **升级：** 先按第 1 步发布新镜像。用 `latest` 时直接执行下面的命令；用固定 tag 时先改 `.env`。
@@ -157,6 +202,8 @@ docker compose rm -sf hub hub-db
 | `zentic_caddy_data` | 证书 | 自动重新申请 |
 | `zentic_hub_db` | hub 的全部数据 | 账号、App 凭据、配置历史全部丢失 |
 | `zentic_daemon_home` | daemon 身份和 agent 登录 | 所有设备要重新配对，agent 要重新登录 |
+| `zentic_plugins_site` | 发布的插件目录 | 下一次构建重新生成 |
+| `zentic_plugins_src` | `zentic-plugins` 的克隆 | 下一次构建重新克隆 |
 
 `docker compose down` 是安全的，**不要加 `-v`**。
 

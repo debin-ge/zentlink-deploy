@@ -3,14 +3,16 @@
 #   relay   caddy + relay
 #   hub     caddy + hub + hub-db
 #   daemon  daemon
+#   plugins caddy + plugins-builder (the plugin registry)
 # Settings come from .env (copy .env.example). See README.md.
 
 name: zentic
 
 services:
-  # The only public entry point: terminates TLS for the relay and for Hub.
+  # The only public entry point: terminates TLS for the relay, Hub and the
+  # plugin registry.
   caddy:
-    profiles: [relay, hub]
+    profiles: [relay, hub, plugins]
     image: caddy:2
     restart: unless-stopped
     ports:
@@ -21,8 +23,11 @@ services:
       # with its internal CA and never requests a public certificate for.
       RELAY_DOMAIN: ${RELAY_DOMAIN:-relay.localhost}
       HUB_DOMAIN: ${HUB_DOMAIN:-hub.localhost}
+      PLUGINS_DOMAIN: ${PLUGINS_DOMAIN:-plugins.localhost}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Registry documents written by plugins-builder.
+      - plugins_site:/srv/plugins:ro
       # Certificates and the ACME account. Keep it, or Caddy re-issues on every start.
       - caddy_data:/data
       - caddy_config:/config
@@ -102,6 +107,26 @@ services:
       retries: 10
       start_period: 30s
 
+  # Builds the plugin registry from zentic-plugins on a timer and publishes it
+  # into plugins_site, which Caddy serves. The build reads pinned plugin
+  # artifacts with git and tar and never runs their code.
+  plugins-builder:
+    profiles: [plugins]
+    image: ${PLUGINS_BUILDER_IMAGE:-node:22-bookworm}
+    restart: unless-stopped
+    entrypoint: ["bash", "/usr/local/bin/plugins-builder"]
+    environment:
+      PLUGINS_REPO: ${PLUGINS_REPO:-https://github.com/debin-ge/zentic-plugins.git}
+      PLUGINS_REF: ${PLUGINS_REF:-main}
+      PLUGINS_BUILD_INTERVAL: ${PLUGINS_BUILD_INTERVAL:-21600}
+      # The base the published index advertises.
+      REGISTRY_URL: https://${PLUGINS_DOMAIN:-plugins.localhost}
+    volumes:
+      - ./scripts/plugins-builder.sh:/usr/local/bin/plugins-builder:ro
+      # The zentic-plugins checkout, kept between builds.
+      - plugins_src:/work/src
+      - plugins_site:/srv/plugins
+
   daemon:
     profiles: [daemon]
     # The published daemon image plus the agent CLIs. This thin layer is the one
@@ -152,3 +177,5 @@ volumes:
   caddy_config:
   hub_db:
   daemon_home:
+  plugins_src:
+  plugins_site:
