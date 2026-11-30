@@ -134,13 +134,21 @@ cmd_create() {
 
   # 4-5. Files and settings. Caddyfile stays behind: a tenant host runs no proxy.
   log "copying deployment files"
-  local files=("$DEPLOY_DIR/compose.yml" "$DEPLOY_DIR/Dockerfile.agents")
+  # A tenant host builds its daemon image from --image (compose.build.yml), so
+  # upgrade can roll back by base image. COMPOSE_FILE layers every compose file
+  # sent, in order.
+  local files=("$DEPLOY_DIR/compose.yml" "$DEPLOY_DIR/compose.build.yml" "$DEPLOY_DIR/Dockerfile.agents")
+  local compose_file="compose.yml:compose.build.yml"
   local extra
-  while IFS= read -r extra; do [ -n "$extra" ] && files+=("$extra"); done < <(cloud_compose_files)
+  while IFS= read -r extra; do
+    [ -n "$extra" ] || continue
+    files+=("$extra")
+    compose_file+=":$(basename "$extra")"
+  done < <(cloud_compose_files)
   remote_put "${files[@]}" || die "could not copy files to $HOST (host kept, see $LEDGER)"
   {
     render_template "$SCRIPT_DIR/templates/tenant.env.tmpl" \
-      "ORG=$ORG" "CREATED_AT=$created_at" "DAEMON_BASE_IMAGE=$IMAGE" \
+      "ORG=$ORG" "CREATED_AT=$created_at" "COMPOSE_FILE=$compose_file" "DAEMON_BASE_IMAGE=$IMAGE" \
       "DAEMON_IMAGE=$daemon_image" "DAEMON_HOSTNAME=$hostname" "DAEMON_PASSWORD=$password" \
       "RELAY_ENDPOINT=$RELAY_ENDPOINT" "RELAY_USE_TLS=$RELAY_USE_TLS" "RELAY_DOMAIN=$RELAY_DOMAIN"
     cloud_tenant_env

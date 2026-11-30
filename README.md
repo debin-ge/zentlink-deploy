@@ -22,13 +22,19 @@
 | --- | --- | --- | --- | --- |
 | relay | `zentic-relay` | Image | `tag` 留默认 `latest` | `latest`、`sha-<提交前 12 位>` |
 | hub | `zentic-hub` | Image | `tag` 留默认 `latest` | `latest`、`sha-<提交前 12 位>` |
-| daemon | `zentic` | Docker | `zentic_version` 填 `package.json` 里的版本号，`publish` 选 `true` | `<版本号>`、`sha-<提交前 12 位>` |
+| zentic（daemon 本体） | `zentic` | Docker | `version` 填 `package.json` 里的版本号 | `<版本号>`、`sha-<提交前 12 位>` |
+| daemon（本体 + agent CLI） | `zentic-deploy` | Daemon image | `base_image` 填上一行发布的镜像，如 `ghcr.io/debin-ge/zentic:sha-0693b12f26e9` | `<base 的 tag>`、`<base 的 tag>-r<运行编号>` |
 
-三个镜像都是 `linux/amd64` 加 `linux/arm64`。daemon 的预发布版本（版本号带 `-beta` 之类）不会发布 `latest`，所以 `.env` 里要写明版本号。
+镜像都是 `linux/amd64` 加 `linux/arm64`。预发布版本（版本号带 `-beta` 之类）不会发布 `latest`，所以 `.env` 里要写明 tag。
+
+daemon 分两步发布：先在 `zentic` 仓库发布 daemon 本体，再用 Daemon image 工作流在它上面装 agent CLI（Claude Code、Codex、OpenCode）。服务器跑的是第二个镜像 `ghcr.io/debin-ge/zentic-daemon`。agent CLI 的版本在工作流运行时确定，要更新它们，用同一个 `base_image` 再跑一次 Daemon image。运行页面的 Summary 列出了装上的版本。
+
+- `<base 的 tag>` 指向这个 base 最新的一次构建，再跑一次就会移动。
+- `<base 的 tag>-r<运行编号>` 永远不变。`.env` 里写它，回滚时改回上一个编号。
 
 **首次发布后**，GHCR 上的包默认是私有的，二选一：
 
-- 在 GitHub 个人主页 → Packages → 对应的包 → Package settings 里改成 Public。三个仓库本身是公开的，这样服务器不用保存任何凭据。
+- 在 GitHub 个人主页 → Packages → 对应的包 → Package settings 里改成 Public。这几个仓库本身是公开的，这样服务器不用保存任何凭据。`zentic-daemon` 是 Daemon image 第一次运行时新建的包，同样要改。
 - 或者在服务器上用一个带 `read:packages` 权限的 token 登录：
 
 ```bash
@@ -50,7 +56,7 @@ cp .env.example .env
 编辑 `.env`：
 
 - `COMPOSE_PROFILES`：要启用的服务，逗号分隔。
-- 镜像：三个 `*_IMAGE` 写上第 1 步发布的 tag。
+- 镜像：`RELAY_IMAGE`、`HUB_IMAGE`、`DAEMON_IMAGE` 写上第 1 步发布的 tag。
 - 启用 `relay`：填 `RELAY_DOMAIN`。
 - 启用 `hub`：填 `HUB_DOMAIN`、`HUB_DB_PASSWORD`（只用字母和数字）和三个 `HUB_BOOTSTRAP_*`（第一个管理员，密码至少 12 个字符）。
 - 启用 `daemon`：填 `DAEMON_PASSWORD`。
@@ -62,7 +68,7 @@ cp .env.example .env
 docker compose up -d
 ```
 
-启用 `daemon` 时，这一步会在拉下来的 daemon 镜像上安装 agent CLI（一次 `npm install`，约一两分钟）。这是服务器上唯一的构建。
+服务器不做任何构建，所有镜像都从 GHCR 拉取。要在服务器上自己装 agent CLI（比如换一组 agent），在 `.env` 里加 `COMPOSE_FILE=compose.yml:compose.build.yml`，填 `DAEMON_BASE_IMAGE` 和 `DAEMON_AGENT_PACKAGES`，再执行 `docker compose up -d --build`。这时 `DAEMON_IMAGE` 只是构建结果在本机的名字，默认 `zentic-daemon:local`，不要写成 GHCR 上的镜像名。
 
 `HUB_DB_PASSWORD` 或 `DAEMON_PASSWORD` 留空时，对应容器会拒绝启动并在日志里说明原因。
 
@@ -207,6 +213,8 @@ docker compose rm -sf hub hub-db
 
 `docker compose down` 是安全的，**不要加 `-v`**。
 
+**从本机构建切换到发布的 daemon 镜像**（这个仓库在 daemon 改为 CI 构建之前部署的服务器）：拉取新的 `compose.yml` 后，旧的 `.env` 里只有 `DAEMON_BASE_IMAGE`，daemon 会去拉不存在的 `zentic-daemon:latest`。先按第 1 步跑一次 Daemon image，然后在 `.env` 里加上 `DAEMON_IMAGE=ghcr.io/debin-ge/zentic-daemon:<tag>-r<运行编号>`，删掉 `DAEMON_BASE_IMAGE` 和 `DAEMON_AGENT_PACKAGES`，再执行升级命令。daemon 重启时，它上面正在跑的 agent 会被中断。
+
 **会断开连接的操作：** 重启或升级 `relay`、重建 `caddy`，都会让在线的 relay 连接断开一次，客户端会自动重连。修改 `.env` 里的域名后执行 `docker compose up -d`，用到该域名的容器（包括 `caddy`）会自动重建。
 
 ## 客户开通
@@ -235,6 +243,7 @@ scripts/provision-tenant.sh destroy --org <slug>
 
 - **组织 API Key 只从环境变量读：** `create` 之前先 `read -rs ZENTIC_HUB_API_KEY && export ZENTIC_HUB_API_KEY`。Key 要带 `daemons:enroll` 权限。脚本不会把它写进任何文件，传到主机上走 SSH 标准输入。
 - **`--image` 写固定版本。** beta 版本不会移动 `latest`。
+- **租户主机在主机上构建 daemon 镜像。** `--image` 是 `zentic` 仓库发布的 daemon 本体，脚本叠加 `compose.build.yml`，在主机上装 agent CLI，`upgrade` 时重新构建，所以每次升级也会装上最新的 agent CLI。
 - **登记时授予 `hub.execute`。** hub 只把任务派给有这个权限的 daemon，脚本已经带上。daemon 在 hub 上的名称是 `zentic-<slug>`。
 - **台账在 `tenants/`：** 每个组织一个 `<slug>.env`，记录主机 ID、地址、镜像版本、daemon 密码、hub 上的 daemon ID。这是唯一记录"谁有云实例"的地方，不进 git，要加密备份。销户后移到 `tenants/archived/`。
 - **同一个组织第二次 `create` 会被拒绝。** 开通中途失败时主机会保留（建主机和等 SSH 这两步失败除外），台账状态是 `creating`，排查后用 `destroy` 清理。
@@ -301,6 +310,7 @@ docker build -t zentic:local -f ../zentic/docker/base/Dockerfile ../zentic
 `.env` 在上面的基础上改两行、加两行：
 
 ```dotenv
+COMPOSE_FILE=compose.yml:compose.build.yml:compose.local.yml
 COMPOSE_PROFILES=relay,hub,daemon
 DAEMON_BASE_IMAGE=zentic:local
 DAEMON_PASSWORD=<openssl rand -hex 24 的输出>

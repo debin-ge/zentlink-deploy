@@ -1,4 +1,5 @@
-# The published daemon image plus agent CLIs. compose.yml supplies both arguments.
+# A Zentic image plus agent CLIs. The "Daemon image" workflow and compose.build.yml
+# supply both arguments.
 ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
 

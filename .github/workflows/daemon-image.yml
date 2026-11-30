@@ -1,0 +1,114 @@
+name: Daemon image
+
+# Builds Dockerfile.agents on top of a published Zentic image and publishes the
+# result: the image the daemon service in compose.yml runs. A run installs the
+# newest agent CLIs, so run it again to update them on the same Zentic version.
+#
+# Tags, for base image ghcr.io/debin-ge/zentic:<tag>:
+#   zentic-daemon:<tag>             moves to the newest build on that base
+#   zentic-daemon:<tag>-r<run>      never moves; pin it in .env to roll back
+#   zentic-daemon:latest            only when `latest` is ticked
+on:
+  workflow_dispatch:
+    inputs:
+      base_image:
+        description: "Published Zentic image to build on, e.g. ghcr.io/debin-ge/zentic:sha-0693b12f26e9"
+        required: true
+      agent_packages:
+        description: "Agent CLIs to install, as npm packages separated by spaces."
+        default: "@anthropic-ai/claude-code @openai/codex opencode-ai"
+      latest:
+        description: "Also move the latest tag."
+        type: boolean
+        default: false
+
+concurrency:
+  group: daemon-image
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/debin-ge/zentic-daemon
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Resolve tags
+        id: tags
+        env:
+          BASE_IMAGE: ${{ inputs.base_image }}
+          LATEST: ${{ inputs.latest }}
+          RUN: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          # The tag is what follows the last ":" after the last "/". A digest or
+          # a missing tag gives no name to publish under.
+          name="${BASE_IMAGE##*/}"
+          if [[ "${BASE_IMAGE}" == *@* || "${name}" != *:* ]]; then
+            echo "::error::base_image needs a tag, e.g. ghcr.io/debin-ge/zentic:sha-0693b12f26e9"
+            exit 1
+          fi
+          tag="${name##*:}"
+          {
+            echo "fixed=${IMAGE}:${tag}-r${RUN}"
+            echo "tags<<EOF"
+            echo "${IMAGE}:${tag}"
+            echo "${IMAGE}:${tag}-r${RUN}"
+            [[ "${LATEST}" != "true" ]] || echo "${IMAGE}:latest"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Dockerfile.agents
+          platforms: linux/amd64,linux/arm64
+          build-args: |
+            BASE_IMAGE=${{ inputs.base_image }}
+            AGENT_PACKAGES=${{ inputs.agent_packages }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.base.name=${{ inputs.base_image }}
+          tags: ${{ steps.tags.outputs.tags }}
+          push: true
+          pull: true
+          provenance: false
+          # No layer cache: the only layer is the agent install, and a cached one
+          # would keep the old agent CLIs.
+          no-cache: true
+
+      - name: Record what was published
+        env:
+          FIXED: ${{ steps.tags.outputs.fixed }}
+          TAGS: ${{ steps.tags.outputs.tags }}
+          BASE_IMAGE: ${{ inputs.base_image }}
+        run: |
+          set -euo pipefail
+          {
+            echo "### Daemon image"
+            echo
+            echo "Base: \`${BASE_IMAGE}\`"
+            echo
+            echo "Tags:"
+            while IFS= read -r tag; do [ -n "$tag" ] && echo "- \`$tag\`"; done <<< "$TAGS"
+            echo
+            echo "Global npm packages (linux/amd64):"
+            echo '```'
+            docker run --rm --platform linux/amd64 --entrypoint npm "$FIXED" ls -g --depth=0
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

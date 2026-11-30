@@ -1,0 +1,19 @@
+# Builds the daemon image on this host instead of pulling it: a Zentic image
+# (DAEMON_BASE_IMAGE) plus the agent CLIs (DAEMON_AGENT_PACKAGES), the same
+# Dockerfile.agents the "Daemon image" workflow builds. Layer it on compose.yml
+# with COMPOSE_FILE=compose.yml:compose.build.yml in .env. Workstation mode and
+# tenant hosts use it (README.md, "本机跑 daemon" and "客户开通").
+
+services:
+  daemon:
+    # The built image's name on this host. It is never pushed.
+    image: ${DAEMON_IMAGE:-zentic-daemon:local}
+    pull_policy: build
+    build:
+      context: .
+      dockerfile: Dockerfile.agents
+      # Re-check the base image on every build, so a new tag is picked up.
+      pull: true
+      args:
+        BASE_IMAGE: ${DAEMON_BASE_IMAGE:-ghcr.io/debin-ge/zentic:latest}
+        AGENT_PACKAGES: ${DAEMON_AGENT_PACKAGES:-@anthropic-ai/claude-code @openai/codex opencode-ai}

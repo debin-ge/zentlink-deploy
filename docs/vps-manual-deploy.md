@@ -245,8 +245,8 @@ export ZENTIC_SSH_KEY=~/.ssh/your_key
 脚本会自动：
 1. 创建主机
 2. 等待 SSH 可连
-3. 上传 compose.yml、Dockerfile.agents、.env
-4. `docker compose up -d --build`
+3. 上传 compose.yml、compose.build.yml、Dockerfile.agents、.env
+4. `docker compose up -d --build`（在主机上装 agent CLI，见 README「客户开通」）
 5. 等待 daemon 健康
 6. `zentic hub connect https://hub.zentic.sh --permission hub.execute`
 7. 生成配对链接
@@ -265,7 +265,7 @@ export ZENTIC_SSH_KEY=~/.ssh/your_key
 
 ```bash
 cd zentic-deploy
-scp compose.yml Dockerfile.agents root@<DAEMON_VPS_IP>:/opt/zentic/
+scp compose.yml root@<DAEMON_VPS_IP>:/opt/zentic/
 ```
 
 #### 3. 创建 .env
@@ -277,8 +277,8 @@ cd /opt/zentic
 cat > .env <<'EOF'
 COMPOSE_PROFILES=daemon
 
-DAEMON_BASE_IMAGE=ghcr.io/debin-ge/zentic:0.16.0-beta.2
-DAEMON_IMAGE=zentic-daemon:customer1
+# Daemon image 工作流发布的镜像，写不会移动的 -r<运行编号> tag
+DAEMON_IMAGE=ghcr.io/debin-ge/zentic-daemon:0.16.0-beta.2-r1
 DAEMON_HOSTNAME=zentic-customer1
 DAEMON_PASSWORD=<openssl rand -hex 24 的输出>
 
@@ -296,10 +296,10 @@ chmod 600 .env
 #### 4. 启动
 
 ```bash
-docker compose up -d --build
+docker compose up -d
 ```
 
-第一次构建约 2-3 分钟（下载 agent 包）。
+第一次启动要拉取 daemon 镜像，服务器上不做构建。
 
 #### 5. 检查
 
@@ -581,6 +581,7 @@ docker build -t zentic:local -f docker/base/Dockerfile .
 cd /opt/workspace/zentic-deploy
 
 cat > .env <<'EOF'
+COMPOSE_FILE=compose.yml:compose.build.yml
 COMPOSE_PROFILES=daemon
 
 DAEMON_BASE_IMAGE=zentic:local

@@ -21,7 +21,8 @@
 #   cloud_endpoints         Out: RELAY_ENDPOINT, RELAY_USE_TLS, RELAY_DOMAIN,
 #                           HUB_ORIGIN. Real VMs keep the public defaults.
 #   cloud_compose_files     Print the compose files to upload besides
-#                           compose.yml and Dockerfile.agents.
+#                           compose.yml, compose.build.yml and Dockerfile.agents,
+#                           in the order compose layers them.
 #   cloud_tenant_env        Print extra .env lines.
 #   cloud_ledger            Print extra ledger KEY=value lines.
 #   cloud_instance_status   Print the host's state in one word.
@@ -95,7 +96,6 @@ cloud_tenant_env() {
   cat <<EOF
 
 # Local provider: the workstation stack stands in for relay.<domain> and hub.<domain>.
-COMPOSE_FILE=compose.yml:compose.local.yml:compose.tenant-local.yml
 LOCAL_STACK_NETWORK=$LOCAL_STACK_NETWORK
 LOCAL_HUB_PORT=$LOCAL_HUB_PORT
 LOCAL_RELAY_PORT=$LOCAL_RELAY_PORT

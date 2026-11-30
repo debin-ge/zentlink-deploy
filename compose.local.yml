@@ -1,5 +1,7 @@
 # Workstation mode: no public entry point and no TLS. Layer it on compose.yml by
 # setting COMPOSE_FILE=compose.yml:compose.local.yml in .env (README.md, "本机运行").
+# With the daemon profile, build the daemon here too:
+# COMPOSE_FILE=compose.yml:compose.build.yml:compose.local.yml.
 # The relay and Hub publish loopback ports and Caddy does not start.
 
 services:
@@ -19,8 +21,8 @@ services:
 
   daemon:
     build:
-      # The base image is built on this machine (DAEMON_BASE_IMAGE=zentic:local),
-      # so there is nothing to pull.
+      # Extends compose.build.yml: the base image is built on this machine
+      # (DAEMON_BASE_IMAGE=zentic:local), so there is nothing to pull.
       pull: false
     environment:
       # Pairing links point at the loopback relay, so a desktop app on this

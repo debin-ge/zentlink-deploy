@@ -129,21 +129,13 @@ services:
 
   daemon:
     profiles: [daemon]
-    # The published daemon image plus the agent CLIs. This thin layer is the one
-    # thing assembled on the host: an npm install on top of the pulled image.
-    image: ${DAEMON_IMAGE:-zentic-daemon:local}
-    pull_policy: build
+    # The Zentic daemon plus the agent CLIs, published by this repository's
+    # "Daemon image" workflow (.github/workflows/daemon-image.yml). To build it
+    # on this host instead, layer compose.build.yml.
+    image: ${DAEMON_IMAGE:-ghcr.io/debin-ge/zentic-daemon:latest}
     # Hub names the daemon after this hostname, and refuses a second daemon with
     # the same name in one organization.
     hostname: ${DAEMON_HOSTNAME:-zentic-daemon}
-    build:
-      context: .
-      dockerfile: Dockerfile.agents
-      # Re-check the base image on every build, so `pull` then `up` picks up a new one.
-      pull: true
-      args:
-        BASE_IMAGE: ${DAEMON_BASE_IMAGE:-ghcr.io/debin-ge/zentic:latest}
-        AGENT_PACKAGES: ${DAEMON_AGENT_PACKAGES:-@anthropic-ai/claude-code @openai/codex opencode-ai}
     restart: unless-stopped
     # Relay clients send the password in the encrypted hello. Refuse to start
     # without one instead of accepting unauthenticated clients.
