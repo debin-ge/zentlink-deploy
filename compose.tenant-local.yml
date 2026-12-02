@@ -10,5 +10,5 @@ services:
 
 networks:
   workstation:
-    name: ${LOCAL_STACK_NETWORK:-zentic_default}
+    name: ${LOCAL_STACK_NETWORK:-zentlink_default}
     external: true

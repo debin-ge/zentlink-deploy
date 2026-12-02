@@ -17,18 +17,18 @@ services:
     ports:
       - "127.0.0.1:${LOCAL_HUB_PORT:-3000}:3000"
     environment:
-      ZENTIC_HUB_APP_URL: http://localhost:${LOCAL_HUB_PORT:-3000}
+      ZENTLINK_HUB_APP_URL: http://localhost:${LOCAL_HUB_PORT:-3000}
 
   daemon:
     build:
       # Extends compose.build.yml: the base image is built on this machine
-      # (DAEMON_BASE_IMAGE=zentic:local), so there is nothing to pull.
+      # (DAEMON_BASE_IMAGE=zentlink:local), so there is nothing to pull.
       pull: false
     environment:
       # Pairing links point at the loopback relay, so a desktop app on this
       # machine can pair. Phones cannot reach it.
-      ZENTIC_RELAY_PUBLIC_ENDPOINT: localhost:${LOCAL_RELAY_PORT:-4000}
-      ZENTIC_RELAY_PUBLIC_USE_TLS: "false"
+      ZENTLINK_RELAY_PUBLIC_ENDPOINT: localhost:${LOCAL_RELAY_PORT:-4000}
+      ZENTLINK_RELAY_PUBLIC_USE_TLS: "false"
 
   # The CLI accepts plain HTTP for a Hub only on localhost, and the daemon keeps
   # calling the origin it enrolled with. This forwarder shares the daemon's

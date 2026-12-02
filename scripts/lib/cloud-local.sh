@@ -29,15 +29,15 @@
 #   cloud_snapshot DIR      Keep the tenant's data; print where it went.
 #   cloud_delete_instance   Delete the host and everything on it.
 
-LOCAL_INSTANCES_DIR=${ZENTIC_LOCAL_INSTANCES_DIR:-$TENANTS_DIR/.instances}
-LOCAL_STACK_NETWORK=${ZENTIC_LOCAL_STACK_NETWORK:-zentic_default}
-LOCAL_HUB_PORT=${ZENTIC_LOCAL_HUB_PORT:-3001}
-LOCAL_RELAY_PORT=${ZENTIC_LOCAL_RELAY_PORT:-4000}
+LOCAL_INSTANCES_DIR=${ZENTLINK_LOCAL_INSTANCES_DIR:-$TENANTS_DIR/.instances}
+LOCAL_STACK_NETWORK=${ZENTLINK_LOCAL_STACK_NETWORK:-zentlink_default}
+LOCAL_HUB_PORT=${ZENTLINK_LOCAL_HUB_PORT:-3001}
+LOCAL_RELAY_PORT=${ZENTLINK_LOCAL_RELAY_PORT:-4000}
 
 cloud_init() {
   TRANSPORT=local
   INSTANCE_DIR="$LOCAL_INSTANCES_DIR/$ORG"
-  COMPOSE_PROJECT="zentic-tenant-$ORG"
+  COMPOSE_PROJECT="zentlink-tenant-$ORG"
   # Pin compose to the active Docker context: Docker Desktop's compose otherwise
   # sometimes picks "default", which points at a socket that does not exist.
   export DOCKER_CONTEXT="${DOCKER_CONTEXT:-$(docker context show 2>/dev/null)}"

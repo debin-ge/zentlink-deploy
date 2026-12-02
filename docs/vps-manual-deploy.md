@@ -11,7 +11,7 @@
 ### 1. 准备部署文件
 
 ```bash
-cd zentic-deploy
+cd zentlink-deploy
 git pull  # 确保是最新版本
 ```
 
@@ -32,13 +32,13 @@ hub.zentic.sh     A   <VPS_IP>
 1. 进入组织设置
 2. API Keys → Create API Key
 3. 权限选择 `daemons:enroll`
-4. 复制生成的 key（`zentic_pk_...`）
+4. 复制生成的 key（`zentlink_pk_...`）
 
 ```bash
 # 临时保存（不进 git）
-read -rs ZENTIC_HUB_API_KEY
+read -rs ZENTLINK_HUB_API_KEY
 # 粘贴 key，回车
-export ZENTIC_HUB_API_KEY
+export ZENTLINK_HUB_API_KEY
 ```
 
 ## VPS 初始化
@@ -125,12 +125,12 @@ firewall-cmd --reload
 在**本机**执行：
 
 ```bash
-cd zentic-deploy
+cd zentlink-deploy
 
 # 上传核心文件
-scp compose.yml Caddyfile root@<VPS_IP>:/opt/zentic/
+scp compose.yml Caddyfile root@<VPS_IP>:/opt/zentlink/
 # 或用密钥
-scp -i ~/.ssh/your_key compose.yml Caddyfile root@<VPS_IP>:/opt/zentic/
+scp -i ~/.ssh/your_key compose.yml Caddyfile root@<VPS_IP>:/opt/zentlink/
 ```
 
 ### 2. 创建 .env
@@ -138,13 +138,13 @@ scp -i ~/.ssh/your_key compose.yml Caddyfile root@<VPS_IP>:/opt/zentic/
 在 **VPS** 上：
 
 ```bash
-cd /opt/zentic
+cd /opt/zentlink
 cat > .env <<'EOF'
 COMPOSE_PROFILES=relay,hub
 
 # 这台机器用作控制平面，从 GHCR 拉取已发布的镜像
-RELAY_IMAGE=ghcr.io/debin-ge/zentic-relay:0.16.0-beta.2
-HUB_IMAGE=ghcr.io/debin-ge/zentic-hub:0.11.0
+RELAY_IMAGE=ghcr.io/debin-ge/zentlink-relay:0.16.0-beta.2
+HUB_IMAGE=ghcr.io/debin-ge/zentlink-hub:0.11.0
 
 RELAY_DOMAIN=relay.zentic.sh
 HUB_DOMAIN=hub.zentic.sh
@@ -222,22 +222,22 @@ docker compose logs caddy | grep -i certificate
 在**本机**执行：
 
 ```bash
-cd zentic-deploy
+cd zentlink-deploy
 
 # 设置 API Key
-read -rs ZENTIC_HUB_API_KEY
+read -rs ZENTLINK_HUB_API_KEY
 # 粘贴 key
-export ZENTIC_HUB_API_KEY
+export ZENTLINK_HUB_API_KEY
 
 # 设置厂商和 SSH（如果用 SSH transport）
-export ZENTIC_CLOUD=aliyun    # 或 ssh
-export ZENTIC_SSH_KEY=~/.ssh/your_key
+export ZENTLINK_CLOUD=aliyun    # 或 ssh
+export ZENTLINK_SSH_KEY=~/.ssh/your_key
 
 # 开通
 ./scripts/provision-tenant.sh create \
   --org customer1 \
   --provider aliyun \
-  --image ghcr.io/debin-ge/zentic:0.16.0-beta.2
+  --image ghcr.io/debin-ge/zentlink:0.16.0-beta.2
 
 # 脚本输出包括配对链接，直接发给客户
 ```
@@ -248,7 +248,7 @@ export ZENTIC_SSH_KEY=~/.ssh/your_key
 3. 上传 compose.yml、compose.build.yml、Dockerfile.agents、.env
 4. `docker compose up -d --build`（在主机上装 agent CLI，见 README「客户开通」）
 5. 等待 daemon 健康
-6. `zentic hub connect https://hub.zentic.sh --permission hub.execute`
+6. `zentlink hub connect https://hub.zentic.sh --permission hub.execute`
 7. 生成配对链接
 
 ### 方式二：手动部署（开发/测试）
@@ -264,8 +264,8 @@ export ZENTIC_SSH_KEY=~/.ssh/your_key
 在**本机**：
 
 ```bash
-cd zentic-deploy
-scp compose.yml root@<DAEMON_VPS_IP>:/opt/zentic/
+cd zentlink-deploy
+scp compose.yml root@<DAEMON_VPS_IP>:/opt/zentlink/
 ```
 
 #### 3. 创建 .env
@@ -273,13 +273,13 @@ scp compose.yml root@<DAEMON_VPS_IP>:/opt/zentic/
 在 **daemon VPS** 上：
 
 ```bash
-cd /opt/zentic
+cd /opt/zentlink
 cat > .env <<'EOF'
 COMPOSE_PROFILES=daemon
 
 # Daemon image 工作流发布的镜像，写不会移动的 -r<运行编号> tag
-DAEMON_IMAGE=ghcr.io/debin-ge/zentic-daemon:0.16.0-beta.2-r1
-DAEMON_HOSTNAME=zentic-customer1
+DAEMON_IMAGE=ghcr.io/debin-ge/zentlink-daemon:0.16.0-beta.2-r1
+DAEMON_HOSTNAME=zentlink-customer1
 DAEMON_PASSWORD=<openssl rand -hex 24 的输出>
 
 # daemon 主动连接控制平面的 relay
@@ -314,12 +314,12 @@ docker compose logs daemon | tail -50
 
 ```bash
 # 用你在 Hub 生成的 API Key
-read -rs ZENTIC_HUB_API_KEY
+read -rs ZENTLINK_HUB_API_KEY
 # 粘贴
-export ZENTIC_HUB_API_KEY
+export ZENTLINK_HUB_API_KEY
 
-docker compose exec -e ZENTIC_HUB_API_KEY --user zentic daemon \
-  zentic hub connect https://hub.zentic.sh --permission hub.execute
+docker compose exec -e ZENTLINK_HUB_API_KEY --user zentlink daemon \
+  zentlink hub connect https://hub.zentic.sh --permission hub.execute
 ```
 
 输出应该显示 `connected`，状态栏也会显示 `hub.execute`。
@@ -327,7 +327,7 @@ docker compose exec -e ZENTIC_HUB_API_KEY --user zentic daemon \
 #### 7. 生成配对链接
 
 ```bash
-docker compose exec --user zentic daemon zentic daemon pair --relay --json
+docker compose exec --user zentlink daemon zentlink daemon pair --relay --json
 ```
 
 把输出里的 `url` 字段发给客户。客户在手机上打开这个链接就能配对。
@@ -338,7 +338,7 @@ docker compose exec --user zentic daemon zentic daemon pair --relay --json
 
 访问 `https://hub.zentic.sh`，进入 Daemons 页面，应该能看到刚才登记的 daemon：
 
-- 名称：`zentic-customer1`
+- 名称：`zentlink-customer1`
 - 状态：`active`
 - 权限：`hub.execute`
 
@@ -357,14 +357,14 @@ docker compose exec --user zentic daemon zentic daemon pair --relay --json
 ```bash
 # 控制平面
 ssh root@<CONTROL_VPS_IP>
-cd /opt/zentic
+cd /opt/zentlink
 docker compose ps
 docker compose logs --tail 50 relay
 docker compose logs --tail 50 hub
 
 # Daemon
 ssh root@<DAEMON_VPS_IP>
-cd /opt/zentic
+cd /opt/zentlink
 docker compose ps
 docker compose logs --tail 50 daemon
 ```
@@ -388,7 +388,7 @@ docker compose ps
 ```bash
 ./scripts/provision-tenant.sh upgrade \
   --org customer1 \
-  --image ghcr.io/debin-ge/zentic:0.17.0
+  --image ghcr.io/debin-ge/zentlink:0.17.0
 ```
 
 ### 重启服务
@@ -410,7 +410,7 @@ free -h
 ### 备份 Hub 数据库
 
 ```bash
-docker compose exec hub-db pg_dump -U zentic zentic_hub | gzip > hub-backup-$(date +%F).sql.gz
+docker compose exec hub-db pg_dump -U zentlink zentlink_hub | gzip > hub-backup-$(date +%F).sql.gz
 ```
 
 ### 清理旧镜像
@@ -444,7 +444,7 @@ docker compose logs daemon | grep -i relay
 ### Hub 连接失败
 
 ```bash
-docker compose exec --user zentic daemon zentic hub status
+docker compose exec --user zentlink daemon zentlink hub status
 # 常见原因：
 # - API Key 无效或权限不足
 # - Hub 地址错误
@@ -489,15 +489,15 @@ docker compose logs daemon --tail 100
 
 ## 发布前的临时部署方案
 
-**当前情况：** zentic、zentic-relay、zentic-hub 的镜像还在各自仓库的 GitHub Actions 里构建，还没有发布到 GHCR。
+**当前情况：** zentlink、zentlink-relay、zentlink-hub 的镜像还在各自仓库的 GitHub Actions 里构建，还没有发布到 GHCR。
 
 ### 在 VPS 上从源码构建
 
-需要三个仓库：zentic、zentic-relay、zentic-hub，和本仓库 zentic-deploy 在同一级目录。
+需要三个仓库：zentlink、zentlink-relay、zentlink-hub，和本仓库 zentlink-deploy 在同一级目录。
 
 #### 1. VPS 要求
 
-- **至少 4GB 内存**（构建 zentic 基础镜像需要）
+- **至少 4GB 内存**（构建 zentlink 基础镜像需要）
 - **10GB+ 磁盘**
 - Node.js 20+、Docker
 
@@ -510,41 +510,41 @@ mkdir -p /opt/workspace
 cd /opt/workspace
 
 # 克隆所有仓库
-git clone https://github.com/debin-ge/zentic.git
-git clone https://github.com/debin-ge/zentic-relay.git
-git clone https://github.com/debin-ge/zentic-hub.git
-git clone https://github.com/debin-ge/zentic-deploy.git
+git clone https://github.com/debin-ge/zentlink.git
+git clone https://github.com/debin-ge/zentlink-relay.git
+git clone https://github.com/debin-ge/zentlink-hub.git
+git clone https://github.com/debin-ge/zentlink-deploy.git
 ```
 
 #### 3. 构建镜像
 
 ```bash
-# 1. zentic 基础镜像（约 15 分钟）
-cd /opt/workspace/zentic
-docker build -t zentic:local -f docker/base/Dockerfile .
+# 1. zentlink 基础镜像（约 15 分钟）
+cd /opt/workspace/zentlink
+docker build -t zentlink:local -f docker/base/Dockerfile .
 
 # 2. relay（约 2 分钟）
-cd /opt/workspace/zentic-relay
-docker build -t zentic-relay:local .
+cd /opt/workspace/zentlink-relay
+docker build -t zentlink-relay:local .
 
 # 3. hub（约 3 分钟）
-cd /opt/workspace/zentic-hub
-docker build -t zentic-hub:local .
+cd /opt/workspace/zentlink-hub
+docker build -t zentlink-hub:local .
 ```
 
 #### 4. 修改 .env
 
-在 `/opt/workspace/zentic-deploy` 创建 `.env`：
+在 `/opt/workspace/zentlink-deploy` 创建 `.env`：
 
 ```bash
-cd /opt/workspace/zentic-deploy
+cd /opt/workspace/zentlink-deploy
 
 cat > .env <<'EOF'
 COMPOSE_PROFILES=relay,hub
 
 # 使用本地构建的镜像
-RELAY_IMAGE=zentic-relay:local
-HUB_IMAGE=zentic-hub:local
+RELAY_IMAGE=zentlink-relay:local
+HUB_IMAGE=zentlink-hub:local
 
 RELAY_DOMAIN=relay.zentic.sh
 HUB_DOMAIN=hub.zentic.sh
@@ -575,18 +575,18 @@ docker compose up -d
 在第二台 VPS 或本机：
 
 ```bash
-cd /opt/workspace/zentic
-docker build -t zentic:local -f docker/base/Dockerfile .
+cd /opt/workspace/zentlink
+docker build -t zentlink:local -f docker/base/Dockerfile .
 
-cd /opt/workspace/zentic-deploy
+cd /opt/workspace/zentlink-deploy
 
 cat > .env <<'EOF'
 COMPOSE_FILE=compose.yml:compose.build.yml
 COMPOSE_PROFILES=daemon
 
-DAEMON_BASE_IMAGE=zentic:local
-DAEMON_IMAGE=zentic-daemon:test
-DAEMON_HOSTNAME=zentic-test
+DAEMON_BASE_IMAGE=zentlink:local
+DAEMON_IMAGE=zentlink-daemon:test
+DAEMON_HOSTNAME=zentlink-test
 DAEMON_PASSWORD=<openssl rand -hex 24>
 
 DAEMON_RELAY_ENDPOINT=relay.zentic.sh:443
@@ -604,22 +604,22 @@ docker compose up -d --build
 在本机测试整个流程，前提是本机已经按 README.md「本机运行」启动了 relay 和 hub：
 
 ```bash
-cd zentic-deploy
+cd zentlink-deploy
 
 # 本机构建基础镜像
-cd ../zentic
-docker build -t zentic:local -f docker/base/Dockerfile .
-cd ../zentic-deploy
+cd ../zentlink
+docker build -t zentlink:local -f docker/base/Dockerfile .
+cd ../zentlink-deploy
 
 # 设置 API Key
-read -rs ZENTIC_HUB_API_KEY
-export ZENTIC_HUB_API_KEY
+read -rs ZENTLINK_HUB_API_KEY
+export ZENTLINK_HUB_API_KEY
 
 # 开通（约 15 秒）
 ./scripts/provision-tenant.sh create \
   --org test1 \
   --provider local \
-  --image zentic:local
+  --image zentlink:local
 ```
 
 脚本输出包含配对链接。这个链接指向 `localhost:4000`，只有本机的桌面应用能用。
@@ -629,9 +629,9 @@ export ZENTIC_HUB_API_KEY
 ### 何时可以用 GHCR 镜像
 
 等待以下 PR 合并并发布：
-1. zentic 仓库：发布 `ghcr.io/debin-ge/zentic:<version>`
-2. zentic-relay 仓库：发布 `ghcr.io/debin-ge/zentic-relay:<version>`
-3. zentic-hub 仓库：发布 `ghcr.io/debin-ge/zentic-hub:<version>`
+1. zentlink 仓库：发布 `ghcr.io/debin-ge/zentlink:<version>`
+2. zentlink-relay 仓库：发布 `ghcr.io/debin-ge/zentlink-relay:<version>`
+3. zentlink-hub 仓库：发布 `ghcr.io/debin-ge/zentlink-hub:<version>`
 
 发布后，VPS 上只需 `docker compose pull`，不再需要源码和构建。
 

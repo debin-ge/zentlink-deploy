@@ -1,4 +1,4 @@
-# Every Zentic service for one host, from published images. Nothing is built
+# Every Zentlink service for one host, from published images. Nothing is built
 # from source here. COMPOSE_PROFILES in .env picks what runs:
 #   relay   caddy + relay
 #   hub     caddy + hub + hub-db
@@ -6,7 +6,7 @@
 #   plugins caddy + plugins-builder (the plugin registry)
 # Settings come from .env (copy .env.example). See README.md.
 
-name: zentic
+name: zentlink
 
 services:
   # The only public entry point: terminates TLS for the relay, Hub and the
@@ -34,15 +34,15 @@ services:
 
   relay:
     profiles: [relay]
-    image: ${RELAY_IMAGE:-ghcr.io/debin-ge/zentic-relay:latest}
+    image: ${RELAY_IMAGE:-ghcr.io/debin-ge/zentlink-relay:latest}
     restart: unless-stopped
     expose:
       - "4000"
     environment:
-      ZENTIC_RELAY_HOST: 0.0.0.0
-      ZENTIC_RELAY_PORT: "4000"
+      ZENTLINK_RELAY_HOST: 0.0.0.0
+      ZENTLINK_RELAY_PORT: "4000"
       # Pause admission and shed WebSockets before the container hits its memory limit.
-      ZENTIC_RELAY_MEMORY_WATERMARK_BYTES: ${RELAY_MEMORY_WATERMARK_BYTES:-1610612736}
+      ZENTLINK_RELAY_MEMORY_WATERMARK_BYTES: ${RELAY_MEMORY_WATERMARK_BYTES:-1610612736}
     mem_limit: ${RELAY_MEM_LIMIT:-2g}
     # The image has no curl or wget, so probe /health with bash.
     healthcheck:
@@ -61,13 +61,13 @@ services:
     image: postgres:17-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_DB: zentic_hub
-      POSTGRES_USER: zentic
+      POSTGRES_DB: zentlink_hub
+      POSTGRES_USER: zentlink
       # Only read when the volume is first initialized. PostgreSQL refuses to
       # initialize with an empty password, so a missing value stops the stack here.
       POSTGRES_PASSWORD: ${HUB_DB_PASSWORD:-}
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U zentic -d zentic_hub"]
+      test: ["CMD-SHELL", "pg_isready -U zentlink -d zentlink_hub"]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -77,7 +77,7 @@ services:
 
   hub:
     profiles: [hub]
-    image: ${HUB_IMAGE:-ghcr.io/debin-ge/zentic-hub:latest}
+    image: ${HUB_IMAGE:-ghcr.io/debin-ge/zentlink-hub:latest}
     restart: unless-stopped
     depends_on:
       hub-db:
@@ -85,17 +85,17 @@ services:
     expose:
       - "3000"
     environment:
-      DATABASE_URL: postgres://zentic:${HUB_DB_PASSWORD:-}@hub-db:5432/zentic_hub
+      DATABASE_URL: postgres://zentlink:${HUB_DB_PASSWORD:-}@hub-db:5432/zentlink_hub
       PORT: "3000"
       NODE_ENV: production
-      ZENTIC_HUB_APP_URL: https://${HUB_DOMAIN:-hub.localhost}
+      ZENTLINK_HUB_APP_URL: https://${HUB_DOMAIN:-hub.localhost}
       # Caddy sets X-Forwarded-For itself and ignores the value a client sends.
-      ZENTIC_HUB_TRUSTED_CLIENT_IP_HEADER: x-forwarded-for
-      ZENTIC_REGISTRATION_MODE: ${HUB_REGISTRATION_MODE:-invite_only}
-      ZENTIC_ORGANIZATION_CREATION: ${HUB_ORGANIZATION_CREATION:-disabled}
-      ZENTIC_BOOTSTRAP_ORGANIZATION: ${HUB_BOOTSTRAP_ORGANIZATION:-}
-      ZENTIC_BOOTSTRAP_OWNER_EMAIL: ${HUB_BOOTSTRAP_OWNER_EMAIL:-}
-      ZENTIC_BOOTSTRAP_OWNER_PASSWORD: ${HUB_BOOTSTRAP_OWNER_PASSWORD:-}
+      ZENTLINK_HUB_TRUSTED_CLIENT_IP_HEADER: x-forwarded-for
+      ZENTLINK_REGISTRATION_MODE: ${HUB_REGISTRATION_MODE:-invite_only}
+      ZENTLINK_ORGANIZATION_CREATION: ${HUB_ORGANIZATION_CREATION:-disabled}
+      ZENTLINK_BOOTSTRAP_ORGANIZATION: ${HUB_BOOTSTRAP_ORGANIZATION:-}
+      ZENTLINK_BOOTSTRAP_OWNER_EMAIL: ${HUB_BOOTSTRAP_OWNER_EMAIL:-}
+      ZENTLINK_BOOTSTRAP_OWNER_PASSWORD: ${HUB_BOOTSTRAP_OWNER_PASSWORD:-}
     healthcheck:
       test:
         - CMD
@@ -107,7 +107,7 @@ services:
       retries: 10
       start_period: 30s
 
-  # Builds the plugin registry from zentic-plugins on a timer and publishes it
+  # Builds the plugin registry from zentlink-plugins on a timer and publishes it
   # into plugins_site, which Caddy serves. The build reads pinned plugin
   # artifacts with git and tar and never runs their code.
   plugins-builder:
@@ -116,52 +116,52 @@ services:
     restart: unless-stopped
     entrypoint: ["bash", "/usr/local/bin/plugins-builder"]
     environment:
-      PLUGINS_REPO: ${PLUGINS_REPO:-https://github.com/debin-ge/zentic-plugins.git}
+      PLUGINS_REPO: ${PLUGINS_REPO:-https://github.com/debin-ge/zentlink-plugins.git}
       PLUGINS_REF: ${PLUGINS_REF:-main}
       PLUGINS_BUILD_INTERVAL: ${PLUGINS_BUILD_INTERVAL:-21600}
       # The base the published index advertises.
       REGISTRY_URL: https://${PLUGINS_DOMAIN:-plugins.localhost}
     volumes:
       - ./scripts/plugins-builder.sh:/usr/local/bin/plugins-builder:ro
-      # The zentic-plugins checkout, kept between builds.
+      # The zentlink-plugins checkout, kept between builds.
       - plugins_src:/work/src
       - plugins_site:/srv/plugins
 
   daemon:
     profiles: [daemon]
-    # The Zentic daemon plus the agent CLIs, published by this repository's
+    # The Zentlink daemon plus the agent CLIs, published by this repository's
     # "Daemon image" workflow (.github/workflows/daemon-image.yml). To build it
     # on this host instead, layer compose.build.yml.
-    image: ${DAEMON_IMAGE:-ghcr.io/debin-ge/zentic-daemon:latest}
+    image: ${DAEMON_IMAGE:-ghcr.io/debin-ge/zentlink-daemon:latest}
     # Hub names the daemon after this hostname, and refuses a second daemon with
     # the same name in one organization.
-    hostname: ${DAEMON_HOSTNAME:-zentic-daemon}
+    hostname: ${DAEMON_HOSTNAME:-zentlink-daemon}
     restart: unless-stopped
     # Relay clients send the password in the encrypted hello. Refuse to start
     # without one instead of accepting unauthenticated clients.
     entrypoint:
       - /bin/bash
       - -c
-      - '[ -n "$$ZENTIC_PASSWORD" ] || { echo "[zentic-deploy] DAEMON_PASSWORD is empty: set it in .env" >&2; exit 1; }; exec /usr/bin/tini -- /usr/local/bin/zentic-docker-entrypoint'
+      - '[ -n "$$ZENTLINK_PASSWORD" ] || { echo "[zentlink-deploy] DAEMON_PASSWORD is empty: set it in .env" >&2; exit 1; }; exec /usr/bin/tini -- /usr/local/bin/zentlink-docker-entrypoint'
     ports:
       # Loopback only. Remote clients come through the relay; use an SSH tunnel
       # for the web UI or the CLI.
       - "127.0.0.1:${DAEMON_HTTP_PORT:-6767}:6767"
     environment:
-      ZENTIC_PASSWORD: ${DAEMON_PASSWORD:-}
-      ZENTIC_RELAY_ENABLED: "true"
+      ZENTLINK_PASSWORD: ${DAEMON_PASSWORD:-}
+      ZENTLINK_RELAY_ENABLED: "true"
       # How the daemon itself reaches the relay. The default is the relay in this
       # stack, over the compose network.
-      ZENTIC_RELAY_ENDPOINT: ${DAEMON_RELAY_ENDPOINT:-relay:4000}
-      ZENTIC_RELAY_USE_TLS: ${DAEMON_RELAY_USE_TLS:-false}
+      ZENTLINK_RELAY_ENDPOINT: ${DAEMON_RELAY_ENDPOINT:-relay:4000}
+      ZENTLINK_RELAY_USE_TLS: ${DAEMON_RELAY_USE_TLS:-false}
       # What pairing links tell phones and desktops to connect to.
-      ZENTIC_RELAY_PUBLIC_ENDPOINT: ${RELAY_DOMAIN:-relay.localhost}:443
-      ZENTIC_RELAY_PUBLIC_USE_TLS: "true"
+      ZENTLINK_RELAY_PUBLIC_ENDPOINT: ${RELAY_DOMAIN:-relay.localhost}:443
+      ZENTLINK_RELAY_PUBLIC_USE_TLS: "true"
     volumes:
       # Daemon identity, pairing state and agent logins. Keep it, or every device
       # has to pair again.
-      - daemon_home:/home/zentic
-      # Code that Zentic and the agents it launches can read and write.
+      - daemon_home:/home/zentlink
+      # Code that Zentlink and the agents it launches can read and write.
       - ${DAEMON_WORKSPACE:-./workspace}:/workspace
 
 volumes:

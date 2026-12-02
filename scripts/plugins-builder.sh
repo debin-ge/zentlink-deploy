@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the plugin registry from zentic-plugins on a timer and publishes its
+# Builds the plugin registry from zentlink-plugins on a timer and publishes its
 # dist/ for Caddy to serve. Runs inside the plugins-builder container
 # (compose.yml, profile "plugins"); see README.md, "插件市场".
 #

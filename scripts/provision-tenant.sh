@@ -9,18 +9,18 @@
 #   provision-tenant.sh destroy --org <slug> [--yes] [--force]
 #
 # Environment:
-#   ZENTIC_HUB_API_KEY        create: organization API key with daemons:enroll.
+#   ZENTLINK_HUB_API_KEY        create: organization API key with daemons:enroll.
 #                             Read from the environment only, never a flag.
-#   ZENTIC_CLOUD              default for --provider.
-#   ZENTIC_DAEMON_BASE_IMAGE  default for --image (a pinned tag, not :latest).
-#   ZENTIC_BRAND_DOMAIN       zentic.sh; relay.<it>:443 and https://hub.<it>.
-#   ZENTIC_RELAY_HOST, ZENTIC_HUB_ORIGIN  override those two.
-#   ZENTIC_TENANTS_DIR        the operator ledger, default ./tenants.
+#   ZENTLINK_CLOUD              default for --provider.
+#   ZENTLINK_DAEMON_BASE_IMAGE  default for --image (a pinned tag, not :latest).
+#   ZENTLINK_BRAND_DOMAIN       zentic.sh; relay.<it>:443 and https://hub.<it>.
+#   ZENTLINK_RELAY_HOST, ZENTLINK_HUB_ORIGIN  override those two.
+#   ZENTLINK_TENANTS_DIR        the operator ledger, default ./tenants.
 set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 DEPLOY_DIR=$(cd "$SCRIPT_DIR/.." && pwd)
-TENANTS_DIR=${ZENTIC_TENANTS_DIR:-$DEPLOY_DIR/tenants}
+TENANTS_DIR=${ZENTLINK_TENANTS_DIR:-$DEPLOY_DIR/tenants}
 
 # shellcheck source=lib/common.sh
 . "$SCRIPT_DIR/lib/common.sh"
@@ -37,7 +37,7 @@ usage() {
 COMMAND=${1:-}
 [ -n "$COMMAND" ] || usage
 shift
-ORG="" PROVIDER=${ZENTIC_CLOUD:-} SIZE="" IMAGE=${ZENTIC_DAEMON_BASE_IMAGE:-} YES=0 FORCE=0
+ORG="" PROVIDER=${ZENTLINK_CLOUD:-} SIZE="" IMAGE=${ZENTLINK_DAEMON_BASE_IMAGE:-} YES=0 FORCE=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --org) ORG=${2:-}; shift 2 ;;
@@ -91,25 +91,25 @@ cmd_create() {
   ensure_tenants_dir
   # 1. One ledger per organization: a second create would double-bill a VM.
   [ ! -e "$LEDGER" ] || die "'$ORG' is already provisioned ($LEDGER); use status, upgrade or destroy"
-  [ -n "$PROVIDER" ] || die "--provider (or ZENTIC_CLOUD) is required"
-  [ -n "${ZENTIC_HUB_API_KEY:-}" ] || die "export ZENTIC_HUB_API_KEY (organization key with daemons:enroll) first"
+  [ -n "$PROVIDER" ] || die "--provider (or ZENTLINK_CLOUD) is required"
+  [ -n "${ZENTLINK_HUB_API_KEY:-}" ] || die "export ZENTLINK_HUB_API_KEY (organization key with daemons:enroll) first"
   load_provider
   cloud_preflight
   IMAGE=${IMAGE:-${DEFAULT_DAEMON_BASE_IMAGE:-}}
-  [ -n "$IMAGE" ] || die "--image (or ZENTIC_DAEMON_BASE_IMAGE) is required, e.g. ghcr.io/debin-ge/zentic:0.16.0-beta.2"
+  [ -n "$IMAGE" ] || die "--image (or ZENTLINK_DAEMON_BASE_IMAGE) is required, e.g. ghcr.io/debin-ge/zentlink:0.16.0-beta.2"
 
-  local brand=${ZENTIC_BRAND_DOMAIN:-zentic.sh}
-  RELAY_DOMAIN=${ZENTIC_RELAY_HOST:-relay.$brand}
+  local brand=${ZENTLINK_BRAND_DOMAIN:-zentic.sh}
+  RELAY_DOMAIN=${ZENTLINK_RELAY_HOST:-relay.$brand}
   RELAY_ENDPOINT="$RELAY_DOMAIN:443"
   RELAY_USE_TLS=true
-  HUB_ORIGIN=${ZENTIC_HUB_ORIGIN:-https://hub.$brand}
+  HUB_ORIGIN=${ZENTLINK_HUB_ORIGIN:-https://hub.$brand}
   cloud_endpoints
 
   local created_at password hostname daemon_image
   created_at=$(now_utc)
   password=$(random_hex 24)
-  hostname="zentic-$ORG"
-  daemon_image="zentic-daemon:$ORG"
+  hostname="zentlink-$ORG"
+  daemon_image="zentlink-daemon:$ORG"
 
   # 2-3. The host. A half-made host is removed before giving up.
   log "creating host for $ORG ($PROVIDER${SIZE:+, $SIZE})"
@@ -167,8 +167,8 @@ cmd_create() {
   # 8. Enroll with the Hub. hub.execute is the one permission dispatch needs.
   log "enrolling with $HUB_ORIGIN"
   local connect
-  if ! connect=$(remote_compose_with_hub_key exec -T -e ZENTIC_HUB_API_KEY --user zentic daemon \
-    zentic hub connect "$HUB_ORIGIN" --permission hub.execute --json 2>&1); then
+  if ! connect=$(remote_compose_with_hub_key exec -T -e ZENTLINK_HUB_API_KEY --user zentlink daemon \
+    zentlink hub connect "$HUB_ORIGIN" --permission hub.execute --json 2>&1); then
     printf '%s\n' "$connect" >&2
     die "hub enrollment failed (host kept); the hub's reason is above"
   fi

@@ -1,6 +1,6 @@
-# Zentic 统一部署
+# Zentlink 统一部署
 
-一台服务器上部署 Zentic 的全部服务，只用这一个目录：一个 `compose.yml`、一个 `.env`、一个 `Caddyfile`。
+一台服务器上部署 Zentlink 的全部服务，只用这一个目录：一个 `compose.yml`、一个 `.env`、一个 `Caddyfile`。
 
 - **服务器不需要任何源码，也不做重型构建。** 镜像由各仓库的 GitHub Actions 发布到 GHCR，服务器只拉取。
 - **按需启用。** `.env` 里的 `COMPOSE_PROFILES` 决定这台机器跑哪些服务：
@@ -10,7 +10,7 @@
 | `relay` | `caddy`、`relay` | 手机和桌面端远程连接 daemon 的中继 |
 | `hub` | `caddy`、`hub`、`hub-db` | 从 GitHub、Slack 等触发 agent 的自动化层 |
 | `daemon` | `daemon` | 在这台服务器上运行 agent |
-| `plugins` | `caddy`、`plugins-builder` | 插件市场：定时构建 `zentic-plugins` 并发布静态 JSON |
+| `plugins` | `caddy`、`plugins-builder` | 插件市场：定时构建 `zentlink-plugins` 并发布静态 JSON |
 
 `caddy` 是唯一对外的入口（80/443），自动申请证书。`daemon` 不开放公网端口，客户端经 relay 访问它。如果 agent 只在你自己的电脑上跑，服务器只需要 `relay`。
 
@@ -20,21 +20,21 @@
 
 | 镜像 | 仓库 | 工作流 | 填写 | 得到的 tag |
 | --- | --- | --- | --- | --- |
-| relay | `zentic-relay` | Image | `tag` 留默认 `latest` | `latest`、`sha-<提交前 12 位>` |
-| hub | `zentic-hub` | Image | `tag` 留默认 `latest` | `latest`、`sha-<提交前 12 位>` |
-| zentic（daemon 本体） | `zentic` | Docker | `version` 填 `package.json` 里的版本号 | `<版本号>`、`sha-<提交前 12 位>` |
-| daemon（本体 + agent CLI） | `zentic-deploy` | Daemon image | `base_image` 填上一行发布的镜像，如 `ghcr.io/debin-ge/zentic:sha-0693b12f26e9` | `<base 的 tag>`、`<base 的 tag>-r<运行编号>` |
+| relay | `zentlink-relay` | Image | `tag` 留默认 `latest` | `latest`、`sha-<提交前 12 位>` |
+| hub | `zentlink-hub` | Image | `tag` 留默认 `latest` | `latest`、`sha-<提交前 12 位>` |
+| zentlink（daemon 本体） | `zentlink` | Docker | `version` 填 `package.json` 里的版本号 | `<版本号>`、`sha-<提交前 12 位>` |
+| daemon（本体 + agent CLI） | `zentlink-deploy` | Daemon image | `base_image` 填上一行发布的镜像，如 `ghcr.io/debin-ge/zentlink:sha-0693b12f26e9` | `<base 的 tag>`、`<base 的 tag>-r<运行编号>` |
 
 镜像都是 `linux/amd64` 加 `linux/arm64`。预发布版本（版本号带 `-beta` 之类）不会发布 `latest`，所以 `.env` 里要写明 tag。
 
-daemon 分两步发布：先在 `zentic` 仓库发布 daemon 本体，再用 Daemon image 工作流在它上面装 agent CLI（Claude Code、Codex、OpenCode）。服务器跑的是第二个镜像 `ghcr.io/debin-ge/zentic-daemon`。agent CLI 的版本在工作流运行时确定，要更新它们，用同一个 `base_image` 再跑一次 Daemon image。运行页面的 Summary 列出了装上的版本。
+daemon 分两步发布：先在 `zentlink` 仓库发布 daemon 本体，再用 Daemon image 工作流在它上面装 agent CLI（Claude Code、Codex、OpenCode）。服务器跑的是第二个镜像 `ghcr.io/debin-ge/zentlink-daemon`。agent CLI 的版本在工作流运行时确定，要更新它们，用同一个 `base_image` 再跑一次 Daemon image。运行页面的 Summary 列出了装上的版本。
 
 - `<base 的 tag>` 指向这个 base 最新的一次构建，再跑一次就会移动。
 - `<base 的 tag>-r<运行编号>` 永远不变。`.env` 里写它，回滚时改回上一个编号。
 
 **首次发布后**，GHCR 上的包默认是私有的，二选一：
 
-- 在 GitHub 个人主页 → Packages → 对应的包 → Package settings 里改成 Public。这几个仓库本身是公开的，这样服务器不用保存任何凭据。`zentic-daemon` 是 Daemon image 第一次运行时新建的包，同样要改。
+- 在 GitHub 个人主页 → Packages → 对应的包 → Package settings 里改成 Public。这几个仓库本身是公开的，这样服务器不用保存任何凭据。`zentlink-daemon` 是 Daemon image 第一次运行时新建的包，同样要改。
 - 或者在服务器上用一个带 `read:packages` 权限的 token 登录：
 
 ```bash
@@ -46,7 +46,7 @@ docker login ghcr.io -u <你的 GitHub 用户名>
 前提：服务器装有 Docker 和 Compose 插件；启用 `relay`、`hub` 或 `plugins` 时，对应域名的 DNS 记录指向这台服务器，且 80 和 443 对公网开放。
 
 ```bash
-git clone https://github.com/debin-ge/zentic-deploy.git && cd zentic-deploy
+git clone https://github.com/debin-ge/zentlink-deploy.git && cd zentlink-deploy
 ```
 
 ```bash
@@ -68,7 +68,7 @@ cp .env.example .env
 docker compose up -d
 ```
 
-服务器不做任何构建，所有镜像都从 GHCR 拉取。要在服务器上自己装 agent CLI（比如换一组 agent），在 `.env` 里加 `COMPOSE_FILE=compose.yml:compose.build.yml`，填 `DAEMON_BASE_IMAGE` 和 `DAEMON_AGENT_PACKAGES`，再执行 `docker compose up -d --build`。这时 `DAEMON_IMAGE` 只是构建结果在本机的名字，默认 `zentic-daemon:local`，不要写成 GHCR 上的镜像名。
+服务器不做任何构建，所有镜像都从 GHCR 拉取。要在服务器上自己装 agent CLI（比如换一组 agent），在 `.env` 里加 `COMPOSE_FILE=compose.yml:compose.build.yml`，填 `DAEMON_BASE_IMAGE` 和 `DAEMON_AGENT_PACKAGES`，再执行 `docker compose up -d --build`。这时 `DAEMON_IMAGE` 只是构建结果在本机的名字，默认 `zentlink-daemon:local`，不要写成 GHCR 上的镜像名。
 
 `HUB_DB_PASSWORD` 或 `DAEMON_PASSWORD` 留空时，对应容器会拒绝启动并在日志里说明原因。
 
@@ -92,13 +92,13 @@ docker compose ps
 **daemon：登录 agent 并配对。** 镜像里只装了 agent CLI，还没有登录：
 
 ```bash
-docker compose exec --user zentic daemon claude
+docker compose exec --user zentlink daemon claude
 ```
 
-其他 agent 把命令换成 `codex` 或 `opencode`。然后生成配对二维码，用手机上的 Zentic 扫码：
+其他 agent 把命令换成 `codex` 或 `opencode`。然后生成配对二维码，用手机上的 Zentlink 扫码：
 
 ```bash
-docker compose exec --user zentic daemon zentic daemon pair
+docker compose exec --user zentlink daemon zentlink daemon pair
 ```
 
 daemon 走内部网络连接同一套里的 relay，配对链接里给手机的是 `RELAY_DOMAIN`。relay 不在这台机器上时，按 `.env.example` 末尾的说明设置 `DAEMON_RELAY_ENDPOINT`。
@@ -108,30 +108,30 @@ daemon 走内部网络连接同一套里的 relay，配对链接里给手机的�
 **把 daemon 登记到 hub**（每台 daemon 各做一次）：
 
 ```bash
-docker compose exec --user zentic daemon zentic hub login https://<HUB_DOMAIN>
+docker compose exec --user zentlink daemon zentlink hub login https://<HUB_DOMAIN>
 ```
 
-你自己电脑上的 daemon 执行 `zentic hub login https://<HUB_DOMAIN>`，需要先安装 `zentic` 命令行。
+你自己电脑上的 daemon 执行 `zentlink hub login https://<HUB_DOMAIN>`，需要先安装 `zentlink` 命令行。
 
 **无人值守登记**（脚本开通、不能交互时用）：先在 hub 控制台为组织生成一个带 `daemons:enroll` 权限的 API Key，再执行：
 
 ```bash
-read -rs ZENTIC_HUB_API_KEY && export ZENTIC_HUB_API_KEY
+read -rs ZENTLINK_HUB_API_KEY && export ZENTLINK_HUB_API_KEY
 ```
 
 粘贴 Key 后回车，输入不会回显，也不会进 shell 历史。
 
 ```bash
-docker compose exec -e ZENTIC_HUB_API_KEY --user zentic daemon zentic hub connect https://<HUB_DOMAIN>
+docker compose exec -e ZENTLINK_HUB_API_KEY --user zentlink daemon zentlink hub connect https://<HUB_DOMAIN>
 ```
 
-`-e ZENTIC_HUB_API_KEY` 只写变量名，值从当前 shell 传进容器。不要用 `--api-key` 参数传 Key，它会留在 shell 历史和进程列表里。登记时要同时授予 daemon 权限，加 `--permission <权限...>`。
+`-e ZENTLINK_HUB_API_KEY` 只写变量名，值从当前 shell 传进容器。不要用 `--api-key` 参数传 Key，它会留在 shell 历史和进程列表里。登记时要同时授予 daemon 权限，加 `--permission <权限...>`。
 
 ## 插件市场
 
-Zentic 默认从 `https://plugins.zentic.sh` 读取插件目录（`/index.json`）和每个插件的安装文档（`/plugins/<owner>/<slug>.json`）。`plugins` profile 在这台服务器上提供它：
+Zentlink 默认从 `https://plugins.zentic.sh` 读取插件目录（`/index.json`）和每个插件的安装文档（`/plugins/<owner>/<slug>.json`）。`plugins` profile 在这台服务器上提供它：
 
-- `plugins-builder` 克隆 `PLUGINS_REPO`（默认 `debin-ge/zentic-plugins`），每 `PLUGINS_BUILD_INTERVAL` 秒（默认 6 小时）拉取 `PLUGINS_REF` 并运行 `node scripts/build.ts`。构建只用 git 和 tar 读取插件的固定版本，不执行插件代码。
+- `plugins-builder` 克隆 `PLUGINS_REPO`（默认 `debin-ge/zentlink-plugins`），每 `PLUGINS_BUILD_INTERVAL` 秒（默认 6 小时）拉取 `PLUGINS_REF` 并运行 `node scripts/build.ts`。构建只用 git 和 tar 读取插件的固定版本，不执行插件代码。
 - 每次构建写到 `releases/` 下单独的目录，成功后才把 Caddy 读取的 `current` 切过去。构建失败时继续提供上一版，日志里有 `build failed`。保留最近 3 个版本。
 - Caddy 直接返回文件，不做跳转：daemon 请求注册表时禁止重定向。
 
@@ -149,7 +149,7 @@ docker compose up -d
 docker compose logs -f plugins-builder
 ```
 
-出现 `published releases/...` 后，用第 3 步的命令检查。重启 `plugins-builder` 会立刻重新构建，例如在 `zentic-plugins` 合并了新插件之后：
+出现 `published releases/...` 后，用第 3 步的命令检查。重启 `plugins-builder` 会立刻重新构建，例如在 `zentlink-plugins` 合并了新插件之后：
 
 ```bash
 docker compose restart plugins-builder
@@ -167,7 +167,7 @@ docker compose exec plugins-builder ln -sfn releases/<目录名> /srv/plugins/cu
 
 下一次定时构建成功后会切回最新版。
 
-`zentic-plugins` 仓库的 Publish 工作流发布到 GitHub Pages，与这里相互独立。用这台服务器时，不需要开启它的 Pages。
+`zentlink-plugins` 仓库的 Publish 工作流发布到 GitHub Pages，与这里相互独立。用这台服务器时，不需要开启它的 Pages。
 
 ## 日常运维
 
@@ -184,7 +184,7 @@ docker compose pull && docker compose up -d
 **备份 hub 数据库**（升级 hub 之前先做）：
 
 ```bash
-docker compose exec -T hub-db pg_dump -U zentic zentic_hub > hub-backup-$(date +%F).sql
+docker compose exec -T hub-db pg_dump -U zentlink zentlink_hub > hub-backup-$(date +%F).sql
 ```
 
 **查看日志：**
@@ -205,15 +205,15 @@ docker compose rm -sf hub hub-db
 
 | 卷 | 内容 | 丢了会怎样 |
 | --- | --- | --- |
-| `zentic_caddy_data` | 证书 | 自动重新申请 |
-| `zentic_hub_db` | hub 的全部数据 | 账号、App 凭据、配置历史全部丢失 |
-| `zentic_daemon_home` | daemon 身份和 agent 登录 | 所有设备要重新配对，agent 要重新登录 |
-| `zentic_plugins_site` | 发布的插件目录 | 下一次构建重新生成 |
-| `zentic_plugins_src` | `zentic-plugins` 的克隆 | 下一次构建重新克隆 |
+| `zentlink_caddy_data` | 证书 | 自动重新申请 |
+| `zentlink_hub_db` | hub 的全部数据 | 账号、App 凭据、配置历史全部丢失 |
+| `zentlink_daemon_home` | daemon 身份和 agent 登录 | 所有设备要重新配对，agent 要重新登录 |
+| `zentlink_plugins_site` | 发布的插件目录 | 下一次构建重新生成 |
+| `zentlink_plugins_src` | `zentlink-plugins` 的克隆 | 下一次构建重新克隆 |
 
 `docker compose down` 是安全的，**不要加 `-v`**。
 
-**从本机构建切换到发布的 daemon 镜像**（这个仓库在 daemon 改为 CI 构建之前部署的服务器）：拉取新的 `compose.yml` 后，旧的 `.env` 里只有 `DAEMON_BASE_IMAGE`，daemon 会去拉不存在的 `zentic-daemon:latest`。先按第 1 步跑一次 Daemon image，然后在 `.env` 里加上 `DAEMON_IMAGE=ghcr.io/debin-ge/zentic-daemon:<tag>-r<运行编号>`，删掉 `DAEMON_BASE_IMAGE` 和 `DAEMON_AGENT_PACKAGES`，再执行升级命令。daemon 重启时，它上面正在跑的 agent 会被中断。
+**从本机构建切换到发布的 daemon 镜像**（这个仓库在 daemon 改为 CI 构建之前部署的服务器）：拉取新的 `compose.yml` 后，旧的 `.env` 里只有 `DAEMON_BASE_IMAGE`，daemon 会去拉不存在的 `zentlink-daemon:latest`。先按第 1 步跑一次 Daemon image，然后在 `.env` 里加上 `DAEMON_IMAGE=ghcr.io/debin-ge/zentlink-daemon:<tag>-r<运行编号>`，删掉 `DAEMON_BASE_IMAGE` 和 `DAEMON_AGENT_PACKAGES`，再执行升级命令。daemon 重启时，它上面正在跑的 agent 会被中断。
 
 **会断开连接的操作：** 重启或升级 `relay`、重建 `caddy`，都会让在线的 relay 连接断开一次，客户端会自动重连。修改 `.env` 里的域名后执行 `docker compose up -d`，用到该域名的容器（包括 `caddy`）会自动重建。
 
@@ -222,7 +222,7 @@ docker compose rm -sf hub hub-db
 付费客户一台独立的主机，上面只跑 `daemon`，连控制平面上的 relay 和 hub。`scripts/provision-tenant.sh` 负责建主机、启动 daemon、登记到 hub、生成配对链接，以及之后的查看、重新配对、升级和销户。
 
 ```bash
-scripts/provision-tenant.sh create --org <slug> --provider <厂商> --image ghcr.io/debin-ge/zentic:<版本>
+scripts/provision-tenant.sh create --org <slug> --provider <厂商> --image ghcr.io/debin-ge/zentlink:<版本>
 ```
 
 ```bash
@@ -241,10 +241,10 @@ scripts/provision-tenant.sh upgrade --org <slug> --image <新版本>
 scripts/provision-tenant.sh destroy --org <slug>
 ```
 
-- **组织 API Key 只从环境变量读：** `create` 之前先 `read -rs ZENTIC_HUB_API_KEY && export ZENTIC_HUB_API_KEY`。Key 要带 `daemons:enroll` 权限。脚本不会把它写进任何文件，传到主机上走 SSH 标准输入。
+- **组织 API Key 只从环境变量读：** `create` 之前先 `read -rs ZENTLINK_HUB_API_KEY && export ZENTLINK_HUB_API_KEY`。Key 要带 `daemons:enroll` 权限。脚本不会把它写进任何文件，传到主机上走 SSH 标准输入。
 - **`--image` 写固定版本。** beta 版本不会移动 `latest`。
-- **租户主机在主机上构建 daemon 镜像。** `--image` 是 `zentic` 仓库发布的 daemon 本体，脚本叠加 `compose.build.yml`，在主机上装 agent CLI，`upgrade` 时重新构建，所以每次升级也会装上最新的 agent CLI。
-- **登记时授予 `hub.execute`。** hub 只把任务派给有这个权限的 daemon，脚本已经带上。daemon 在 hub 上的名称是 `zentic-<slug>`。
+- **租户主机在主机上构建 daemon 镜像。** `--image` 是 `zentlink` 仓库发布的 daemon 本体，脚本叠加 `compose.build.yml`，在主机上装 agent CLI，`upgrade` 时重新构建，所以每次升级也会装上最新的 agent CLI。
+- **登记时授予 `hub.execute`。** hub 只把任务派给有这个权限的 daemon，脚本已经带上。daemon 在 hub 上的名称是 `zentlink-<slug>`。
 - **台账在 `tenants/`：** 每个组织一个 `<slug>.env`，记录主机 ID、地址、镜像版本、daemon 密码、hub 上的 daemon ID。这是唯一记录"谁有云实例"的地方，不进 git，要加密备份。销户后移到 `tenants/archived/`。
 - **同一个组织第二次 `create` 会被拒绝。** 开通中途失败时主机会保留（建主机和等 SSH 这两步失败除外），台账状态是 `creating`，排查后用 `destroy` 清理。
 - **`upgrade` 失败不会停掉旧版本：** 镜像拉取或构建失败时，旧容器还在跑，脚本把 `.env` 改回原来的版本。
@@ -252,12 +252,12 @@ scripts/provision-tenant.sh destroy --org <slug>
 
 ### 云厂商
 
-`--provider <名称>` 加载 `scripts/lib/cloud-<名称>.sh`。每个厂商一个文件，实现同一组函数（建主机、等可连接、快照、删除等，接口写在 `scripts/lib/cloud-local.sh` 开头）。真实主机通过 SSH 操作：`ZENTIC_SSH_USER`（默认 `root`）、`ZENTIC_SSH_KEY`，部署目录 `/opt/zentic`，主机公钥记在 `tenants/known_hosts`。
+`--provider <名称>` 加载 `scripts/lib/cloud-<名称>.sh`。每个厂商一个文件，实现同一组函数（建主机、等可连接、快照、删除等，接口写在 `scripts/lib/cloud-local.sh` 开头）。真实主机通过 SSH 操作：`ZENTLINK_SSH_USER`（默认 `root`）、`ZENTLINK_SSH_KEY`，部署目录 `/opt/zentlink`，主机公钥记在 `tenants/known_hosts`。
 
-目前只有 `local`：把"主机"做成本机上的一个 compose 项目（`zentic-tenant-<slug>`），连本机那套 relay 和 hub。用它在选定厂商之前把整个流程跑通。先按「本机运行」启动 relay 和 hub、构建 `zentic:local`，然后：
+目前只有 `local`：把"主机"做成本机上的一个 compose 项目（`zentlink-tenant-<slug>`），连本机那套 relay 和 hub。用它在选定厂商之前把整个流程跑通。先按「本机运行」启动 relay 和 hub、构建 `zentlink:local`，然后：
 
 ```bash
-scripts/provision-tenant.sh create --org acme --provider local --image zentic:local
+scripts/provision-tenant.sh create --org acme --provider local --image zentlink:local
 ```
 
 本机 provider 生成的配对链接指向 `localhost:<LOCAL_RELAY_PORT>`，只有本机的桌面应用能用。每个租户的 daemon 端口从 6801 开始分配。
@@ -269,11 +269,11 @@ scripts/provision-tenant.sh create --org acme --provider local --image zentic:lo
 镜像还没发布到 GHCR 时，先用旁边的两个仓库在本机构建（假设它们和本目录同级）：
 
 ```bash
-docker build -t zentic-relay:local ../zentic-relay
+docker build -t zentlink-relay:local ../zentlink-relay
 ```
 
 ```bash
-docker build -t zentic-hub:local ../zentic-hub
+docker build -t zentlink-hub:local ../zentlink-hub
 ```
 
 `.env` 这样写：
@@ -281,8 +281,8 @@ docker build -t zentic-hub:local ../zentic-hub
 ```dotenv
 COMPOSE_FILE=compose.yml:compose.local.yml
 COMPOSE_PROFILES=relay,hub
-RELAY_IMAGE=zentic-relay:local
-HUB_IMAGE=zentic-hub:local
+RELAY_IMAGE=zentlink-relay:local
+HUB_IMAGE=zentlink-hub:local
 HUB_DB_PASSWORD=<openssl rand -hex 24 的输出>
 # 端口被占用时改这两项，默认 4000 和 3000
 # LOCAL_RELAY_PORT=4000
@@ -295,7 +295,7 @@ HUB_DB_PASSWORD=<openssl rand -hex 24 的输出>
 - hub：`http://localhost:3000`。三个 `HUB_BOOTSTRAP_*` 留空时，第一次打开页面会引导你创建管理员账号。
 - **hub 必须用 `localhost` 打开，不能用 `127.0.0.1`。** Hub 只接受来自自己公开地址（本机模式下是 `http://localhost:<端口>`）的浏览器请求，用 `127.0.0.1` 打开时页面能加载，但创建账号会失败，提示 “Hub couldn't finish the first account setup”。
 
-本机一般不需要 `daemon` 这个 profile：Zentic 桌面应用自带 daemon（要在容器里跑一个，见下面的「本机跑 daemon」）。让桌面应用的 daemon 使用本机 relay，在 `~/.zentic/config.json` 的 `daemon.relay` 里设置 `"endpoint": "localhost:4000"` 和 `"useTls": false`，重启应用后生效。登记到本机 hub 用 `zentic hub login http://localhost:3000`。
+本机一般不需要 `daemon` 这个 profile：Zentlink 桌面应用自带 daemon（要在容器里跑一个，见下面的「本机跑 daemon」）。让桌面应用的 daemon 使用本机 relay，在 `~/.zentlink/config.json` 的 `daemon.relay` 里设置 `"endpoint": "localhost:4000"` 和 `"useTls": false`，重启应用后生效。登记到本机 hub 用 `zentlink hub login http://localhost:3000`。
 
 本机模式下 relay 只有这台电脑自己能连上，手机扫配对码连不到它。要让手机连，需要一个手机能访问到的 relay 地址，也就是服务器上的那套。
 
@@ -304,7 +304,7 @@ HUB_DB_PASSWORD=<openssl rand -hex 24 的输出>
 需要一个和服务器上一样、跑在容器里的 daemon 时，再加上 `daemon` profile。先在本机构建 daemon 基础镜像（第一次约 15 分钟）：
 
 ```bash
-docker build -t zentic:local -f ../zentic/docker/base/Dockerfile ../zentic
+docker build -t zentlink:local -f ../zentlink/docker/base/Dockerfile ../zentlink
 ```
 
 `.env` 在上面的基础上改两行、加两行：
@@ -312,33 +312,33 @@ docker build -t zentic:local -f ../zentic/docker/base/Dockerfile ../zentic
 ```dotenv
 COMPOSE_FILE=compose.yml:compose.build.yml:compose.local.yml
 COMPOSE_PROFILES=relay,hub,daemon
-DAEMON_BASE_IMAGE=zentic:local
+DAEMON_BASE_IMAGE=zentlink:local
 DAEMON_PASSWORD=<openssl rand -hex 24 的输出>
 ```
 
 然后 `docker compose up -d --build`。`compose.local.yml` 对 daemon 做了三件事：
 
-- 构建时不去远端拉基础镜像（`zentic:local` 只在本机）。
+- 构建时不去远端拉基础镜像（`zentlink:local` 只在本机）。
 - 配对链接指向 `localhost:<LOCAL_RELAY_PORT>`，不带 TLS，本机的桌面应用能用它配对。
 - 加一个 `daemon-hub-forward` 容器，在 daemon 的网络里把 `http://localhost:<LOCAL_HUB_PORT>` 转到 hub。CLI 只允许 `localhost` 用 HTTP 连 hub，daemon 之后也一直用登记时的地址，所以 daemon 必须用和浏览器相同的 `http://localhost:<端口>` 登记。daemon 容器单独重启后，转发容器约 30 秒内会自己恢复。
 
 登记到本机 hub。先在 hub 控制台生成组织 API Key，然后：
 
 ```bash
-read -rs ZENTIC_HUB_API_KEY && export ZENTIC_HUB_API_KEY
+read -rs ZENTLINK_HUB_API_KEY && export ZENTLINK_HUB_API_KEY
 ```
 
 ```bash
-docker compose exec -e ZENTIC_HUB_API_KEY --user zentic daemon zentic hub connect http://localhost:3000 --permission hub.execute
+docker compose exec -e ZENTLINK_HUB_API_KEY --user zentlink daemon zentlink hub connect http://localhost:3000 --permission hub.execute
 ```
 
-端口改过的话，把 `3000` 换成 `LOCAL_HUB_PORT`。hub 只把任务派给有 `hub.execute` 权限的 daemon，登记时不加这个权限，daemon 在线但不会接单；事后补授权用 `zentic hub permissions grant hub.execute`。
+端口改过的话，把 `3000` 换成 `LOCAL_HUB_PORT`。hub 只把任务派给有 `hub.execute` 权限的 daemon，登记时不加这个权限，daemon 在线但不会接单；事后补授权用 `zentlink hub permissions grant hub.execute`。
 
-**`docker compose build` 报 `Cannot load builder default` 或去 Docker Hub 拉 `zentic:local`：** Docker Desktop 上 compose 有时会用名为 `default` 的上下文，它指向不存在的 `/var/run/docker.sock`。在命令前加 `DOCKER_CONTEXT=desktop-linux`，或者 `export` 它。
+**`docker compose build` 报 `Cannot load builder default` 或去 Docker Hub 拉 `zentlink:local`：** Docker Desktop 上 compose 有时会用名为 `default` 的上下文，它指向不存在的 `/var/run/docker.sock`。在命令前加 `DOCKER_CONTEXT=desktop-linux`，或者 `export` 它。
 
 ## 从旧的分仓库部署迁移
 
-之前每个仓库各有一套部署（`zentic-relay/relay-deploy`、`zentic/docker/deploy`），都是在服务器上从源码构建。迁移步骤：
+之前每个仓库各有一套部署（`zentlink-relay/relay-deploy`、`zentlink/docker/deploy`），都是在服务器上从源码构建。迁移步骤：
 
 1. 按上面第 1、2 步准备好 `.env`，**先不要启动**，先确认镜像都能拉到：
 
@@ -349,13 +349,13 @@ docker compose pull
 2. 可选：把旧 relay 的证书带过来，省去重新申请。
 
 ```bash
-docker run --rm -v relay-deploy_caddy_data:/from -v zentic_caddy_data:/to alpine cp -a /from/. /to/
+docker run --rm -v relay-deploy_caddy_data:/from -v zentlink_caddy_data:/to alpine cp -a /from/. /to/
 ```
 
 3. 如果旧的 daemon 部署过，把它的身份和 agent 登录带过来，否则所有设备要重新配对：
 
 ```bash
-docker run --rm -v deploy_zentic_home:/from -v zentic_daemon_home:/to alpine cp -a /from/. /to/
+docker run --rm -v deploy_zentlink_home:/from -v zentlink_daemon_home:/to alpine cp -a /from/. /to/
 ```
 
 4. 停掉旧部署，释放 80 和 443。不需要旧目录还在，按项目名停即可，数据卷会保留。项目名来自旧目录的名字，先用 `docker compose ls` 确认，避免停错同名的其他项目：

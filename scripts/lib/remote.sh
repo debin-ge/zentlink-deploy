@@ -5,21 +5,21 @@
 #
 # The cloud provider sets TRANSPORT before any remote_* call:
 #   ssh    a VM: files go over scp, compose runs over ssh in $REMOTE_DIR.
-#          Needs HOST, and optionally ZENTIC_SSH_USER (root) and ZENTIC_SSH_KEY.
+#          Needs HOST, and optionally ZENTLINK_SSH_USER (root) and ZENTLINK_SSH_KEY.
 #   local  a compose project on this machine (cloud-local.sh): files go to
 #          $INSTANCE_DIR and compose runs there under project $COMPOSE_PROJECT.
 #
 # Secrets never travel as command-line arguments: the hub API key reaches the
 # daemon container through the environment (local) or ssh stdin (ssh).
 
-REMOTE_DIR=${ZENTIC_REMOTE_DIR:-/opt/zentic}
+REMOTE_DIR=${ZENTLINK_REMOTE_DIR:-/opt/zentlink}
 
 _ssh() {
   local opts=(-o BatchMode=yes -o ConnectTimeout=10
     -o StrictHostKeyChecking=accept-new
     -o "UserKnownHostsFile=$TENANTS_DIR/known_hosts")
-  [ -n "${ZENTIC_SSH_KEY:-}" ] && opts+=(-i "$ZENTIC_SSH_KEY")
-  ssh "${opts[@]}" "${ZENTIC_SSH_USER:-root}@$HOST" "$@"
+  [ -n "${ZENTLINK_SSH_KEY:-}" ] && opts+=(-i "$ZENTLINK_SSH_KEY")
+  ssh "${opts[@]}" "${ZENTLINK_SSH_USER:-root}@$HOST" "$@"
 }
 
 # Quotes each argument for the remote shell.
@@ -45,8 +45,8 @@ remote_put() {
       for attempt in 1 2 3; do
         scp -q -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
           -o "UserKnownHostsFile=$TENANTS_DIR/known_hosts" \
-          ${ZENTIC_SSH_KEY:+-i "$ZENTIC_SSH_KEY"} \
-          "$@" "${ZENTIC_SSH_USER:-root}@$HOST:$REMOTE_DIR/" && return 0
+          ${ZENTLINK_SSH_KEY:+-i "$ZENTLINK_SSH_KEY"} \
+          "$@" "${ZENTLINK_SSH_USER:-root}@$HOST:$REMOTE_DIR/" && return 0
         warn "copy attempt $attempt failed"
         sleep 3
       done
@@ -85,27 +85,27 @@ remote_compose() {
 }
 
 # remote_compose_with_hub_key ARGS...: like remote_compose, with
-# ZENTIC_HUB_API_KEY exported for `docker compose exec -e ZENTIC_HUB_API_KEY`.
+# ZENTLINK_HUB_API_KEY exported for `docker compose exec -e ZENTLINK_HUB_API_KEY`.
 remote_compose_with_hub_key() {
-  [ -n "${ZENTIC_HUB_API_KEY:-}" ] || die "ZENTIC_HUB_API_KEY is not set"
+  [ -n "${ZENTLINK_HUB_API_KEY:-}" ] || die "ZENTLINK_HUB_API_KEY is not set"
   case "$TRANSPORT" in
     ssh)
-      _ssh "IFS= read -r ZENTIC_HUB_API_KEY && export ZENTIC_HUB_API_KEY &&
+      _ssh "IFS= read -r ZENTLINK_HUB_API_KEY && export ZENTLINK_HUB_API_KEY &&
         cd $(_quote_args "$REMOTE_DIR") && docker compose $(_quote_args "$@")" \
-        <<<"$ZENTIC_HUB_API_KEY"
+        <<<"$ZENTLINK_HUB_API_KEY"
       ;;
     local) (cd "$INSTANCE_DIR" && docker compose -p "$COMPOSE_PROJECT" "$@") ;;
   esac
 }
 
-# The CLI inside the daemon container, as the zentic user.
-daemon_cli() { remote_compose exec -T --user zentic daemon zentic "$@"; }
+# The CLI inside the daemon container, as the zentlink user.
+daemon_cli() { remote_compose exec -T --user zentlink daemon zentlink "$@"; }
 
 daemon_health() { remote_compose ps --format '{{.Health}}' daemon 2>/dev/null; }
 
 daemon_is_healthy() { [ "$(daemon_health)" = healthy ]; }
 
-# Prints "state permissions" from `zentic hub status --json`.
+# Prints "state permissions" from `zentlink hub status --json`.
 hub_state() {
   daemon_cli hub status --json 2>/dev/null |
     jq -r '.[0] | "\(.state // "none") \(.permissions // "")"' 2>/dev/null

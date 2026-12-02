@@ -1,18 +1,18 @@
 name: Daemon image
 
-# Builds Dockerfile.agents on top of a published Zentic image and publishes the
+# Builds Dockerfile.agents on top of a published Zentlink image and publishes the
 # result: the image the daemon service in compose.yml runs. A run installs the
-# newest agent CLIs, so run it again to update them on the same Zentic version.
+# newest agent CLIs, so run it again to update them on the same Zentlink version.
 #
-# Tags, for base image ghcr.io/debin-ge/zentic:<tag>:
-#   zentic-daemon:<tag>             moves to the newest build on that base
-#   zentic-daemon:<tag>-r<run>      never moves; pin it in .env to roll back
-#   zentic-daemon:latest            only when `latest` is ticked
+# Tags, for base image ghcr.io/debin-ge/zentlink:<tag>:
+#   zentlink-daemon:<tag>             moves to the newest build on that base
+#   zentlink-daemon:<tag>-r<run>      never moves; pin it in .env to roll back
+#   zentlink-daemon:latest            only when `latest` is ticked
 on:
   workflow_dispatch:
     inputs:
       base_image:
-        description: "Published Zentic image to build on, e.g. ghcr.io/debin-ge/zentic:sha-0693b12f26e9"
+        description: "Published Zentlink image to build on, e.g. ghcr.io/debin-ge/zentlink:sha-0693b12f26e9"
         required: true
       agent_packages:
         description: "Agent CLIs to install, as npm packages separated by spaces."
@@ -31,7 +31,7 @@ permissions:
   packages: write
 
 env:
-  IMAGE: ghcr.io/debin-ge/zentic-daemon
+  IMAGE: ghcr.io/debin-ge/zentlink-daemon
 
 jobs:
   publish:
@@ -51,7 +51,7 @@ jobs:
           # a missing tag gives no name to publish under.
           name="${BASE_IMAGE##*/}"
           if [[ "${BASE_IMAGE}" == *@* || "${name}" != *:* ]]; then
-            echo "::error::base_image needs a tag, e.g. ghcr.io/debin-ge/zentic:sha-0693b12f26e9"
+            echo "::error::base_image needs a tag, e.g. ghcr.io/debin-ge/zentlink:sha-0693b12f26e9"
             exit 1
           fi
           tag="${name##*:}"
