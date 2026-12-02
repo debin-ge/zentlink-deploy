@@ -30,3 +30,24 @@
 	header Cache-Control "public, max-age=300"
 	file_server
 }
+
+# Website: the static zentlink-home build written by home-builder. It is a
+# single-page app, so every other path (/plugins, /docs/...) gets index.html.
+{$HOME_DOMAIN} {
+	root * /srv/home/current
+	encode zstd gzip
+
+	# Vite fingerprints the files under /assets, so they never change. A missing
+	# one is a plain 404, not cached and not index.html.
+	handle /assets/* {
+		@exists file
+		header @exists Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	handle {
+		header Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}

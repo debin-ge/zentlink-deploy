@@ -2,7 +2,7 @@
 
 一台服务器上部署 Zentlink 的全部服务，只用这一个目录：一个 `compose.yml`、一个 `.env`、一个 `Caddyfile`。
 
-- **服务器不需要任何源码，也不做重型构建。** 镜像由各仓库的 GitHub Actions 发布到 GHCR，服务器只拉取。
+- **服务器不需要任何源码，也不做重型构建。** 镜像由各仓库的 GitHub Actions 发布到 GHCR，服务器只拉取。插件市场和官网这两个静态站点例外，由服务器上的构建容器从各自的仓库生成。
 - **按需启用。** `.env` 里的 `COMPOSE_PROFILES` 决定这台机器跑哪些服务：
 
 | profile | 启动的容器 | 用途 |
@@ -11,6 +11,7 @@
 | `hub` | `caddy`、`hub`、`hub-db` | 从 GitHub、Slack 等触发 agent 的自动化层 |
 | `daemon` | `daemon` | 在这台服务器上运行 agent |
 | `plugins` | `caddy`、`plugins-builder` | 插件市场：定时构建 `zentlink-plugins` 并发布静态 JSON |
+| `home` | `caddy`、`home-builder` | 官网：`zentlink-home` 有新提交时构建并发布静态页面 |
 
 `caddy` 是唯一对外的入口（80/443），自动申请证书。`daemon` 不开放公网端口，客户端经 relay 访问它。如果 agent 只在你自己的电脑上跑，服务器只需要 `relay`。
 
@@ -43,7 +44,7 @@ docker login ghcr.io -u <你的 GitHub 用户名>
 
 ## 2. 部署
 
-前提：服务器装有 Docker 和 Compose 插件；启用 `relay`、`hub` 或 `plugins` 时，对应域名的 DNS 记录指向这台服务器，且 80 和 443 对公网开放。
+前提：服务器装有 Docker 和 Compose 插件；启用 `relay`、`hub`、`plugins` 或 `home` 时，对应域名的 DNS 记录指向这台服务器，且 80 和 443 对公网开放。
 
 ```bash
 git clone https://github.com/debin-ge/zentlink-deploy.git && cd zentlink-deploy
@@ -61,6 +62,7 @@ cp .env.example .env
 - 启用 `hub`：填 `HUB_DOMAIN`、`HUB_DB_PASSWORD`（只用字母和数字）和三个 `HUB_BOOTSTRAP_*`（第一个管理员，密码至少 12 个字符）。
 - 启用 `daemon`：填 `DAEMON_PASSWORD`。
 - 启用 `plugins`：填 `PLUGINS_DOMAIN`，见「插件市场」。
+- 启用 `home`：填 `HOME_DOMAIN`，见「官网」。
 
 然后启动：
 
@@ -86,6 +88,7 @@ docker compose ps
 | hub | `curl https://<HUB_DOMAIN>/health` | `{"ok":true}` |
 | daemon | 在服务器上 `curl http://127.0.0.1:6767/api/health` | `{"status":"ok",...}` |
 | plugins | `curl https://<PLUGINS_DOMAIN>/index.json` | `{"schemaVersion":1,...}`，首次构建完成后才有 |
+| home | `curl -sI https://<HOME_DOMAIN>/docs` | `HTTP/2 200`，首次构建完成后才有 |
 
 ## 4. 各服务的首次设置
 
@@ -169,6 +172,63 @@ docker compose exec plugins-builder ln -sfn releases/<目录名> /srv/plugins/cu
 
 `zentlink-plugins` 仓库的 Publish 工作流发布到 GitHub Pages，与这里相互独立。用这台服务器时，不需要开启它的 Pages。
 
+## 官网
+
+`home` profile 在这台服务器上提供官网（`zentlink-home`：首页、插件、文档和 Hub 页面）：
+
+- `home-builder` 克隆 `HOME_REPO`（默认 `debin-ge/zentlink-home`），每 `HOME_BUILD_INTERVAL` 秒（默认 10 分钟）拉取一次 `HOME_REF`。有新提交时运行 `npm ci` 和 `npm run build`，提交没变就跳过。依赖包的安装脚本不会执行。
+- 文档和插件数据是 `zentlink-home` 里已提交的内容（在那个仓库运行 `npm run sync` 后提交），构建时不访问其他仓库。
+- 和插件市场一样，每次构建写到 `releases/` 下单独的目录，成功后才把 Caddy 读取的 `current` 切过去。构建失败时继续提供上一版，日志里有 `build failed`。保留最近 3 个版本。
+- 官网是单页应用，`/plugins`、`/docs/...` 这类地址都由 Caddy 回落到 `index.html`。`/assets/` 下带哈希的文件缓存一年，其他文件浏览器每次都会向服务器确认是否有更新。
+
+**DNS：** 给 `HOME_DOMAIN` 加一条 A 记录指向这台服务器，例如 `zentic.sh → <VPS_IP>`。域名托管在 Cloudflare 时同样设成「仅 DNS」。
+
+**`.env`：** 把 `home` 加进 `COMPOSE_PROFILES`，填 `HOME_DOMAIN`。然后：
+
+```bash
+docker compose up -d
+```
+
+首次构建约一分钟。查看进度：
+
+```bash
+docker compose logs -f home-builder
+```
+
+出现 `published releases/...` 后，用第 3 步的命令检查。推送到 `zentlink-home` 的 `HOME_REF` 之后，最多 `HOME_BUILD_INTERVAL` 秒上线。想立刻上线就重启它，它会马上检查一次：
+
+```bash
+docker compose restart home-builder
+```
+
+**回滚到上一版：** 先停掉 `home-builder`，否则它下一次检查时发现 `current` 不是最新提交，会重新构建并切回去。
+
+```bash
+docker compose stop home-builder
+```
+
+```bash
+docker compose run --rm --entrypoint ls home-builder /srv/home/releases
+```
+
+```bash
+docker compose run --rm --entrypoint ln home-builder -sfn releases/<目录名> /srv/home/current
+```
+
+在 `zentlink-home` 修好并推送后，再启动它，它会构建最新提交并切过去：
+
+```bash
+docker compose start home-builder
+```
+
+**`www` 跳转到主域名：** 给 `www` 也加一条 DNS 记录，再在 `Caddyfile` 末尾加上下面几行（域名换成你的），然后执行 `docker compose up -d --force-recreate caddy`：
+
+```caddyfile
+www.zentic.sh {
+	redir https://zentic.sh{uri} permanent
+}
+```
+
 ## 日常运维
 
 **升级：** 先按第 1 步发布新镜像。用 `latest` 时直接执行下面的命令；用固定 tag 时先改 `.env`。
@@ -210,6 +270,9 @@ docker compose rm -sf hub hub-db
 | `zentlink_daemon_home` | daemon 身份和 agent 登录 | 所有设备要重新配对，agent 要重新登录 |
 | `zentlink_plugins_site` | 发布的插件目录 | 下一次构建重新生成 |
 | `zentlink_plugins_src` | `zentlink-plugins` 的克隆 | 下一次构建重新克隆 |
+| `zentlink_home_site` | 发布的官网 | 下一次检查时重新构建 |
+| `zentlink_home_src` | `zentlink-home` 的克隆 | 下一次检查时重新克隆 |
+| `zentlink_home_npm_cache` | npm 下载缓存 | 下一次构建重新下载依赖 |
 
 `docker compose down` 是安全的，**不要加 `-v`**。
 
@@ -298,6 +361,8 @@ HUB_DB_PASSWORD=<openssl rand -hex 24 的输出>
 本机一般不需要 `daemon` 这个 profile：Zentlink 桌面应用自带 daemon（要在容器里跑一个，见下面的「本机跑 daemon」）。让桌面应用的 daemon 使用本机 relay，在 `~/.zentlink/config.json` 的 `daemon.relay` 里设置 `"endpoint": "localhost:4000"` 和 `"useTls": false`，重启应用后生效。登记到本机 hub 用 `zentlink hub login http://localhost:3000`。
 
 本机模式下 relay 只有这台电脑自己能连上，手机扫配对码连不到它。要让手机连，需要一个手机能访问到的 relay 地址，也就是服务器上的那套。
+
+本机模式不启动 Caddy，`plugins` 和 `home` 在这里没有入口。本地看官网，在 `zentlink-home` 里运行 `npm run dev`。
 
 ### 本机跑 daemon（联调 hub 登记和开通脚本）
 
