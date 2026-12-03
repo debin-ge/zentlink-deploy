@@ -87,7 +87,7 @@ docker compose ps
 | --- | --- | --- |
 | relay | `curl https://<RELAY_DOMAIN>/health` | `{"status":"ok"}` |
 | hub | `curl https://<HUB_DOMAIN>/health` | `{"ok":true}` |
-| daemon | 在服务器上 `curl http://127.0.0.1:6767/api/health` | `{"status":"ok",...}` |
+| daemon | 在服务器上 `curl http://127.0.0.1:9368/api/health` | `{"status":"ok",...}` |
 | plugins | `curl https://<PLUGINS_DOMAIN>/index.json` | `{"schemaVersion":1,...}`，首次构建完成后才有 |
 | home | `curl -sI https://<HOME_DOMAIN>/docs` | `HTTP/2 200` |
 

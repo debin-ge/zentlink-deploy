@@ -158,8 +158,11 @@ services:
     ports:
       # Loopback only. Remote clients come through the relay; use an SSH tunnel
       # for the web UI or the CLI.
-      - "127.0.0.1:${DAEMON_HTTP_PORT:-6767}:6767"
+      - "127.0.0.1:${DAEMON_HTTP_PORT:-9368}:9368"
     environment:
+      # Set explicitly so images built before Zentlink moved its default port
+      # off 6767 listen on 9368 too.
+      ZENTLINK_LISTEN: 0.0.0.0:9368
       ZENTLINK_PASSWORD: ${DAEMON_PASSWORD:-}
       ZENTLINK_RELAY_ENABLED: "true"
       # How the daemon itself reaches the relay. The default is the relay in this
