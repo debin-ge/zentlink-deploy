@@ -4,7 +4,7 @@
 #   hub     caddy + hub + hub-db
 #   daemon  daemon
 #   plugins caddy + plugins-builder (the plugin registry)
-#   home    caddy + home-builder (the website)
+#   home    caddy + home (the website)
 # Settings come from .env (copy .env.example). See README.md.
 
 name: zentlink
@@ -30,8 +30,6 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       # Registry documents written by plugins-builder.
       - plugins_site:/srv/plugins:ro
-      # Website files written by home-builder.
-      - home_site:/srv/home:ro
       # Certificates and the ACME account. Keep it, or Caddy re-issues on every start.
       - caddy_data:/data
       - caddy_config:/config
@@ -131,24 +129,15 @@ services:
       - plugins_src:/work/src
       - plugins_site:/srv/plugins
 
-  # Builds the website from zentlink-home when HOME_REF gets a new commit and
-  # publishes it into home_site, which Caddy serves.
-  home-builder:
+  # The website: zentlink-home's static build in its own small Caddy, published
+  # by that repository's "Image" workflow on every push to main. The caddy
+  # service forwards HOME_DOMAIN here. The image has its own health check.
+  home:
     profiles: [home]
-    image: ${HOME_BUILDER_IMAGE:-node:22-bookworm}
+    image: ${HOME_IMAGE:-ghcr.io/debin-ge/zentlink-home:latest}
     restart: unless-stopped
-    entrypoint: ["bash", "/usr/local/bin/home-builder"]
-    environment:
-      HOME_REPO: ${HOME_REPO:-https://github.com/debin-ge/zentlink-home.git}
-      HOME_REF: ${HOME_REF:-main}
-      HOME_BUILD_INTERVAL: ${HOME_BUILD_INTERVAL:-600}
-    volumes:
-      - ./scripts/home-builder.sh:/usr/local/bin/home-builder:ro
-      # The zentlink-home checkout, kept between builds.
-      - home_src:/work/src
-      - home_site:/srv/home
-      # npm's download cache, so a rebuild does not fetch every package again.
-      - home_npm_cache:/root/.npm
+    expose:
+      - "80"
 
   daemon:
     profiles: [daemon]
@@ -194,6 +183,3 @@ volumes:
   daemon_home:
   plugins_src:
   plugins_site:
-  home_src:
-  home_site:
-  home_npm_cache:

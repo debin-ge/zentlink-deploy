@@ -2,7 +2,7 @@
 
 一台服务器上部署 Zentlink 的全部服务，只用这一个目录：一个 `compose.yml`、一个 `.env`、一个 `Caddyfile`。
 
-- **服务器不需要任何源码，也不做重型构建。** 镜像由各仓库的 GitHub Actions 发布到 GHCR，服务器只拉取。插件市场和官网这两个静态站点例外，由服务器上的构建容器从各自的仓库生成。
+- **服务器不需要任何源码，也不做重型构建。** 镜像由各仓库的 GitHub Actions 发布到 GHCR，服务器只拉取。插件市场例外，由服务器上的构建容器从 `zentlink-plugins` 生成。
 - **按需启用。** `.env` 里的 `COMPOSE_PROFILES` 决定这台机器跑哪些服务：
 
 | profile | 启动的容器 | 用途 |
@@ -11,13 +11,13 @@
 | `hub` | `caddy`、`hub`、`hub-db` | 从 GitHub、Slack 等触发 agent 的自动化层 |
 | `daemon` | `daemon` | 在这台服务器上运行 agent |
 | `plugins` | `caddy`、`plugins-builder` | 插件市场：定时构建 `zentlink-plugins` 并发布静态 JSON |
-| `home` | `caddy`、`home-builder` | 官网：`zentlink-home` 有新提交时构建并发布静态页面 |
+| `home` | `caddy`、`home` | 官网：`zentlink-home` 发布的静态页面镜像 |
 
 `caddy` 是唯一对外的入口（80/443），自动申请证书。`daemon` 不开放公网端口，客户端经 relay 访问它。如果 agent 只在你自己的电脑上跑，服务器只需要 `relay`。
 
 ## 1. 发布镜像
 
-每个仓库的镜像都在 GitHub 网页上手动触发：仓库 → Actions → 选择工作流 → Run workflow。普通推送不会触发任何构建。
+除官网外，每个仓库的镜像都在 GitHub 网页上手动触发：仓库 → Actions → 选择工作流 → Run workflow，普通推送不会触发构建。官网推送到 `main` 就会发布镜像。
 
 | 镜像 | 仓库 | 工作流 | 填写 | 得到的 tag |
 | --- | --- | --- | --- | --- |
@@ -25,6 +25,7 @@
 | hub | `zentlink-hub` | Image | `tag` 留默认 `latest` | `latest`、`sha-<提交前 12 位>` |
 | zentlink（daemon 本体） | `zentlink` | Docker | `version` 填 `package.json` 里的版本号 | `<版本号>`、`sha-<提交前 12 位>` |
 | daemon（本体 + agent CLI） | `zentlink-deploy` | Daemon image | `base_image` 填上一行发布的镜像，如 `ghcr.io/debin-ge/zentlink:sha-0693b12f26e9` | `<base 的 tag>`、`<base 的 tag>-r<运行编号>` |
+| 官网 | `zentlink-home` | Image | 推送到 `main` 时自动运行，不用填 | `latest`、`sha-<提交前 12 位>` |
 
 镜像都是 `linux/amd64` 加 `linux/arm64`。预发布版本（版本号带 `-beta` 之类）不会发布 `latest`，所以 `.env` 里要写明 tag。
 
@@ -35,7 +36,7 @@ daemon 分两步发布：先在 `zentlink` 仓库发布 daemon 本体，再用 D
 
 **首次发布后**，GHCR 上的包默认是私有的，二选一：
 
-- 在 GitHub 个人主页 → Packages → 对应的包 → Package settings 里改成 Public。这几个仓库本身是公开的，这样服务器不用保存任何凭据。`zentlink-daemon` 是 Daemon image 第一次运行时新建的包，同样要改。
+- 在 GitHub 个人主页 → Packages → 对应的包 → Package settings 里改成 Public。这几个仓库本身是公开的，这样服务器不用保存任何凭据。`zentlink-daemon`（Daemon image 第一次运行时新建）和 `zentlink-home` 同样要改。
 - 或者在服务器上用一个带 `read:packages` 权限的 token 登录：
 
 ```bash
@@ -57,7 +58,7 @@ cp .env.example .env
 编辑 `.env`：
 
 - `COMPOSE_PROFILES`：要启用的服务，逗号分隔。
-- 镜像：`RELAY_IMAGE`、`HUB_IMAGE`、`DAEMON_IMAGE` 写上第 1 步发布的 tag。
+- 镜像：`RELAY_IMAGE`、`HUB_IMAGE`、`DAEMON_IMAGE`、`HOME_IMAGE` 写上第 1 步发布的 tag。
 - 启用 `relay`：填 `RELAY_DOMAIN`。
 - 启用 `hub`：填 `HUB_DOMAIN`、`HUB_DB_PASSWORD`（只用字母和数字）和三个 `HUB_BOOTSTRAP_*`（第一个管理员，密码至少 12 个字符）。
 - 启用 `daemon`：填 `DAEMON_PASSWORD`。
@@ -88,7 +89,7 @@ docker compose ps
 | hub | `curl https://<HUB_DOMAIN>/health` | `{"ok":true}` |
 | daemon | 在服务器上 `curl http://127.0.0.1:6767/api/health` | `{"status":"ok",...}` |
 | plugins | `curl https://<PLUGINS_DOMAIN>/index.json` | `{"schemaVersion":1,...}`，首次构建完成后才有 |
-| home | `curl -sI https://<HOME_DOMAIN>/docs` | `HTTP/2 200`，首次构建完成后才有 |
+| home | `curl -sI https://<HOME_DOMAIN>/docs` | `HTTP/2 200` |
 
 ## 4. 各服务的首次设置
 
@@ -176,10 +177,10 @@ docker compose exec plugins-builder ln -sfn releases/<目录名> /srv/plugins/cu
 
 `home` profile 在这台服务器上提供官网（`zentlink-home`：首页、插件、文档和 Hub 页面）：
 
-- `home-builder` 克隆 `HOME_REPO`（默认 `debin-ge/zentlink-home`），每 `HOME_BUILD_INTERVAL` 秒（默认 10 分钟）拉取一次 `HOME_REF`。有新提交时运行 `npm ci` 和 `npm run build`，提交没变就跳过。依赖包的安装脚本不会执行。
-- 文档和插件数据是 `zentlink-home` 里已提交的内容（在那个仓库运行 `npm run sync` 后提交），构建时不访问其他仓库。
-- 和插件市场一样，每次构建写到 `releases/` 下单独的目录，成功后才把 Caddy 读取的 `current` 切过去。构建失败时继续提供上一版，日志里有 `build failed`。保留最近 3 个版本。
-- 官网是单页应用，`/plugins`、`/docs/...` 这类地址都由 Caddy 回落到 `index.html`。`/assets/` 下带哈希的文件缓存一年，其他文件浏览器每次都会向服务器确认是否有更新。
+- `home` 容器运行 `zentlink-home` 发布的镜像（`HOME_IMAGE`，默认 `ghcr.io/debin-ge/zentlink-home:latest`）。镜像里是构建好的静态页面和一个只在内部网络监听 80 端口的 Caddy，服务器不克隆仓库、不装依赖、不构建。
+- `zentlink-home` 每次推送到 `main`，它的 Image 工作流都会发布 `latest` 和 `sha-<提交前 12 位>`。发布后不会自动上线，要在服务器上拉取。
+- 文档和插件数据是 `zentlink-home` 里已提交的内容（在那个仓库运行 `npm run sync` 后提交），构建镜像时不访问其他仓库。
+- 官网是单页应用，`/plugins`、`/docs/...` 这类地址都回落到 `index.html`。`/assets/` 下带哈希的文件缓存一年，其他文件浏览器每次都会向服务器确认是否有更新。这些规则在镜像自带的 `Caddyfile` 里，这里的 `caddy` 只负责证书和转发。
 
 **DNS：** 给 `HOME_DOMAIN` 加一条 A 记录指向这台服务器，例如 `zentic.sh → <VPS_IP>`。域名托管在 Cloudflare 时同样设成「仅 DNS」。
 
@@ -189,37 +190,17 @@ docker compose exec plugins-builder ln -sfn releases/<目录名> /srv/plugins/cu
 docker compose up -d
 ```
 
-首次构建约一分钟。查看进度：
+用第 3 步的命令检查。
+
+**上线新版本：** 推送到 `zentlink-home` 的 `main`，等它的 Image 工作流跑完，然后在服务器上执行：
 
 ```bash
-docker compose logs -f home-builder
+docker compose pull home && docker compose up -d home
 ```
 
-出现 `published releases/...` 后，用第 3 步的命令检查。推送到 `zentlink-home` 的 `HOME_REF` 之后，最多 `HOME_BUILD_INTERVAL` 秒上线。想立刻上线就重启它，它会马上检查一次：
+只有 `home` 容器会被重建，`caddy` 和 relay 的连接不受影响。`.env` 里写的是 `sha-...` tag 时，先改成新的 tag。
 
-```bash
-docker compose restart home-builder
-```
-
-**回滚到上一版：** 先停掉 `home-builder`，否则它下一次检查时发现 `current` 不是最新提交，会重新构建并切回去。
-
-```bash
-docker compose stop home-builder
-```
-
-```bash
-docker compose run --rm --entrypoint ls home-builder /srv/home/releases
-```
-
-```bash
-docker compose run --rm --entrypoint ln home-builder -sfn releases/<目录名> /srv/home/current
-```
-
-在 `zentlink-home` 修好并推送后，再启动它，它会构建最新提交并切过去：
-
-```bash
-docker compose start home-builder
-```
+**回滚到上一版：** 把 `.env` 里的 `HOME_IMAGE` 改成之前的 `ghcr.io/debin-ge/zentlink-home:sha-<提交前 12 位>`，再执行上面的命令。每次发布的 tag 在工作流运行页面的 Summary 里，也可以在 GitHub 的 Packages 页面查。
 
 **`www` 跳转到主域名：** 给 `www` 也加一条 DNS 记录，再在 `Caddyfile` 末尾加上下面几行（域名换成你的），然后执行 `docker compose up -d --force-recreate caddy`：
 
@@ -270,13 +251,28 @@ docker compose rm -sf hub hub-db
 | `zentlink_daemon_home` | daemon 身份和 agent 登录 | 所有设备要重新配对，agent 要重新登录 |
 | `zentlink_plugins_site` | 发布的插件目录 | 下一次构建重新生成 |
 | `zentlink_plugins_src` | `zentlink-plugins` 的克隆 | 下一次构建重新克隆 |
-| `zentlink_home_site` | 发布的官网 | 下一次检查时重新构建 |
-| `zentlink_home_src` | `zentlink-home` 的克隆 | 下一次检查时重新克隆 |
-| `zentlink_home_npm_cache` | npm 下载缓存 | 下一次构建重新下载依赖 |
 
 `docker compose down` 是安全的，**不要加 `-v`**。
 
 **从本机构建切换到发布的 daemon 镜像**（这个仓库在 daemon 改为 CI 构建之前部署的服务器）：拉取新的 `compose.yml` 后，旧的 `.env` 里只有 `DAEMON_BASE_IMAGE`，daemon 会去拉不存在的 `zentlink-daemon:latest`。先按第 1 步跑一次 Daemon image，然后在 `.env` 里加上 `DAEMON_IMAGE=ghcr.io/debin-ge/zentlink-daemon:<tag>-r<运行编号>`，删掉 `DAEMON_BASE_IMAGE` 和 `DAEMON_AGENT_PACKAGES`，再执行升级命令。daemon 重启时，它上面正在跑的 agent 会被中断。
+
+**从 `home-builder` 切换到官网镜像**（官网改为 CI 构建之前部署的服务器）：先确认 `zentlink-home` 的 Image 工作流成功跑过一次，并且包已改成 Public（见第 1 步）。拉取新的 `compose.yml` 后，`.env` 里的 `HOME_REPO`、`HOME_REF`、`HOME_BUILD_INTERVAL` 已经用不到，可以删掉。然后执行：
+
+```bash
+docker compose up -d
+```
+
+`caddy` 的挂载变了，会被重建，在线的 relay 连接会断开一次。旧的 `home-builder` 容器不在 `compose.yml` 里了，Compose 不会再管它，手动删掉：
+
+```bash
+docker rm -f zentlink-home-builder-1
+```
+
+用第 3 步的命令确认官网正常后，删掉它留下的卷：
+
+```bash
+docker volume rm zentlink_home_site zentlink_home_src zentlink_home_npm_cache
+```
 
 **会断开连接的操作：** 重启或升级 `relay`、重建 `caddy`，都会让在线的 relay 连接断开一次，客户端会自动重连。修改 `.env` 里的域名后执行 `docker compose up -d`，用到该域名的容器（包括 `caddy`）会自动重建。
 
