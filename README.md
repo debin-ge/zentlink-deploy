@@ -117,7 +117,7 @@ docker compose exec --user zentlink daemon zentlink hub login https://<HUB_DOMAI
 
 你自己电脑上的 daemon 执行 `zentlink hub login https://<HUB_DOMAIN>`，需要先安装 `zentlink` 命令行。
 
-**无人值守登记**（脚本开通、不能交互时用）：先在 hub 控制台为组织生成一个带 `daemons:enroll` 权限的 API Key，再执行：
+**无人值守登记**（在脚本里或不能交互时用）：先在 hub 控制台为组织生成一个带 `daemons:enroll` 权限的 API Key，再执行：
 
 ```bash
 read -rs ZENTLINK_HUB_API_KEY && export ZENTLINK_HUB_API_KEY
@@ -276,51 +276,6 @@ docker volume rm zentlink_home_site zentlink_home_src zentlink_home_npm_cache
 
 **会断开连接的操作：** 重启或升级 `relay`、重建 `caddy`，都会让在线的 relay 连接断开一次，客户端会自动重连。修改 `.env` 里的域名后执行 `docker compose up -d`，用到该域名的容器（包括 `caddy`）会自动重建。
 
-## 客户开通
-
-付费客户一台独立的主机，上面只跑 `daemon`，连控制平面上的 relay 和 hub。`scripts/provision-tenant.sh` 负责建主机、启动 daemon、登记到 hub、生成配对链接，以及之后的查看、重新配对、升级和销户。
-
-```bash
-scripts/provision-tenant.sh create --org <slug> --provider <厂商> --image ghcr.io/debin-ge/zentlink:<版本>
-```
-
-```bash
-scripts/provision-tenant.sh status --org <slug>
-```
-
-```bash
-scripts/provision-tenant.sh pair --org <slug>
-```
-
-```bash
-scripts/provision-tenant.sh upgrade --org <slug> --image <新版本>
-```
-
-```bash
-scripts/provision-tenant.sh destroy --org <slug>
-```
-
-- **组织 API Key 只从环境变量读：** `create` 之前先 `read -rs ZENTLINK_HUB_API_KEY && export ZENTLINK_HUB_API_KEY`。Key 要带 `daemons:enroll` 权限。脚本不会把它写进任何文件，传到主机上走 SSH 标准输入。
-- **`--image` 写固定版本。** beta 版本不会移动 `latest`。
-- **租户主机在主机上构建 daemon 镜像。** `--image` 是 `zentlink` 仓库发布的 daemon 本体，脚本叠加 `compose.build.yml`，在主机上装 agent CLI，`upgrade` 时重新构建，所以每次升级也会装上最新的 agent CLI。
-- **登记时授予 `hub.execute`。** hub 只把任务派给有这个权限的 daemon，脚本已经带上。daemon 在 hub 上的名称是 `zentlink-<slug>`。
-- **台账在 `tenants/`：** 每个组织一个 `<slug>.env`，记录主机 ID、地址、镜像版本、daemon 密码、hub 上的 daemon ID。这是唯一记录"谁有云实例"的地方，不进 git，要加密备份。销户后移到 `tenants/archived/`。
-- **同一个组织第二次 `create` 会被拒绝。** 开通中途失败时主机会保留（建主机和等 SSH 这两步失败除外），台账状态是 `creating`，排查后用 `destroy` 清理。
-- **`upgrade` 失败不会停掉旧版本：** 镜像拉取或构建失败时，旧容器还在跑，脚本把 `.env` 改回原来的版本。
-- **`destroy` 的顺序：** 先断开 hub（hub 把这台 daemon 标为 revoked，释放配额），再停 daemon、打快照、删主机。快照保留 7 天，到期日期打印在最后、也写进台账，到期后手动删除。daemon 已经起不来时，加 `--force` 跳过断开，然后到 hub 控制台手动吊销。
-
-### 云厂商
-
-`--provider <名称>` 加载 `scripts/lib/cloud-<名称>.sh`。每个厂商一个文件，实现同一组函数（建主机、等可连接、快照、删除等，接口写在 `scripts/lib/cloud-local.sh` 开头）。真实主机通过 SSH 操作：`ZENTLINK_SSH_USER`（默认 `root`）、`ZENTLINK_SSH_KEY`，部署目录 `/opt/zentlink`，主机公钥记在 `tenants/known_hosts`。
-
-目前只有 `local`：把"主机"做成本机上的一个 compose 项目（`zentlink-tenant-<slug>`），连本机那套 relay 和 hub。用它在选定厂商之前把整个流程跑通。先按「本机运行」启动 relay 和 hub、构建 `zentlink:local`，然后：
-
-```bash
-scripts/provision-tenant.sh create --org acme --provider local --image zentlink:local
-```
-
-本机 provider 生成的配对链接指向 `localhost:<LOCAL_RELAY_PORT>`，只有本机的桌面应用能用。每个租户的 daemon 端口从 6801 开始分配。
-
 ## 本机运行
 
 在自己的电脑上跑一套 relay 和 hub，用来联调，不经公网、不需要域名和证书。叠加 `compose.local.yml` 即可：Caddy 不启动，relay 和 hub 只在本机回环地址上开端口。
@@ -360,7 +315,7 @@ HUB_DB_PASSWORD=<openssl rand -hex 24 的输出>
 
 本机模式不启动 Caddy，`plugins` 和 `home` 在这里没有入口。本地看官网，在 `zentlink-home` 里运行 `npm run dev`。
 
-### 本机跑 daemon（联调 hub 登记和开通脚本）
+### 本机跑 daemon（联调 hub 登记）
 
 需要一个和服务器上一样、跑在容器里的 daemon 时，再加上 `daemon` profile。先在本机构建 daemon 基础镜像（第一次约 15 分钟）：
 

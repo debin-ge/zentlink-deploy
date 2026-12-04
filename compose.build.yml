@@ -1,8 +1,8 @@
 # Builds the daemon image on this host instead of pulling it: a Zentlink image
 # (DAEMON_BASE_IMAGE) plus the agent CLIs (DAEMON_AGENT_PACKAGES), the same
 # Dockerfile.agents the "Daemon image" workflow builds. Layer it on compose.yml
-# with COMPOSE_FILE=compose.yml:compose.build.yml in .env. Workstation mode and
-# tenant hosts use it (README.md, "本机跑 daemon" and "客户开通").
+# with COMPOSE_FILE=compose.yml:compose.build.yml in .env. README.md covers
+# building on a server ("2. 部署") and on a workstation ("本机跑 daemon").
 
 services:
   daemon:
